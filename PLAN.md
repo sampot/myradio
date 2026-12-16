@@ -143,13 +143,13 @@
 - [x] T3.1 設定頁(FR-12 P0 項):關閉行為、緩衝目標、關於(版本/授權)
 - [x] T3.2 主題:跟隨系統深/淺切換正確、對比度檢查
 - [x] T3.3 錯誤 UX 收尾:狀態列 + 重試按鈕;所有錯誤路径手動走查
-- [ ] T3.4 圖示設計:app icon + tray icon(三尺寸);Windows .ico / macOS .icns / Linux png
-- [ ] T3.5 macOS 打包:`.dmg`;signing + notarization 脚本(notarytool);unassigned 路徑文件化
-- [ ] T3.6 Windows 打包:NSIS 安裝程式;Linux:AppImage + `.deb`
-- [ ] T3.7 GitHub Actions release workflow:tag 觸發三平台 build → artifacts → draft release
-- [ ] T3.8 README:截圖、安裝、 build from source、已知限制(HLS/Opus)
+- [x] T3.4 圖示設計:app icon + tray icon(三尺寸);Windows .ico / macOS .icns / Linux png
+- [x] T3.5 macOS 打包:`.dmg`;signing + notarization 脚本(notarytool);unassigned 路徑文件化
+- [x] T3.6 Windows 打包:NSIS 安裝程式;Linux:AppImage + `.deb`
+- [x] T3.7 GitHub Actions release workflow:tag 觸發三平台 build → artifacts → draft release
+- [x] T3.8 README:截圖、安裝、 build from source、已知限制(HLS/Opus)
 - [ ] T3.9 1 小時連續播放 stability 測試(SPEC §9);記憶體/CPU 對照 NFR-01
-- [ ] T3.10 (選用)自動更新方案调研——Rust 無 Tauri updater,評估自簡陋方案或延期至 v0.2
+- [x] T3.10 (選用)自動更新方案调研——Rust 無 Tauri updater,評估自簡陋方案或延期至 v0.2
 
 ### 6.2 出口條件(M3 驗收)
 - SPEC §9 DoD 全部勾選
