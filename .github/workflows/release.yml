@@ -77,6 +77,8 @@ jobs:
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          # 此 job 不 checkout,gh 需要显式 repo 上下文
+          GH_REPO: ${{ github.repository }}
         run: |
           TAG="${GITHUB_REF_NAME}"
           gh release create "$TAG" dist/* \
