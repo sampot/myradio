@@ -2597,6 +2597,7 @@ dependencies = [
  "eframe",
  "egui",
  "global-hotkey",
+ "image",
  "reqwest",
  "rusqlite",
  "serde",

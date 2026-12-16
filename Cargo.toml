@@ -5,6 +5,18 @@ edition = "2021"
 description = "MyRadio — lightweight cross-platform desktop internet-radio player (pure Rust)"
 license = "MIT"
 
+[lib]
+name = "myradio"
+path = "src/lib.rs"
+
+[[bin]]
+name = "myradio"
+path = "src/main.rs"
+
+[dev-dependencies]
+# Icon asset generator (examples/gen_icons.rs) only.
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+
 [dependencies]
 # UI
 eframe = { version = "0.38.1", features = ["glow"] }

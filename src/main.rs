@@ -2,22 +2,11 @@
 //!
 //! Entry point: logging → config → library → audio engine → eframe window.
 
-mod app;
-mod audio;
-mod config;
-mod controls;
-mod hotkeys;
-mod library;
-mod logging;
-mod search;
-mod tray;
-mod ui;
-
-use config::Config;
-use library::StationRepo;
+use myradio::config::Config;
+use myradio::library::StationRepo;
 
 fn main() -> eframe::Result {
-    logging::init();
+    myradio::logging::init();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "MyRadio starting");
 
     let (cfg, cfg_rebuilt) = Config::load();
@@ -42,10 +31,18 @@ fn main() -> eframe::Result {
     };
 
     // Audio engine + initial volume state (FR-03).
-    let gain = audio::gain_from(cfg.volume, cfg.muted);
-    let engine = audio::AudioEngine::spawn(gain, cfg.buffer_target_secs);
+    let gain = myradio::audio::gain_from(cfg.volume, cfg.muted);
+    let engine = myradio::audio::AudioEngine::spawn(gain, cfg.buffer_target_secs);
 
+    // App icon (T3.4): procedural artwork shared with the exported assets.
+    let (icon_rgba, icon_w, icon_h) = myradio::icons::app_icon_rgba(64);
+    let icon = std::sync::Arc::new(egui::IconData {
+        rgba: icon_rgba,
+        width: icon_w,
+        height: icon_h,
+    });
     let mut viewport = egui::ViewportBuilder::default()
+        .with_icon(icon)
         .with_inner_size([cfg.window.width as f32, cfg.window.height as f32])
         .with_maximized(cfg.window.maximized)
         .with_min_inner_size([720.0, 480.0]); // SPEC §6.1
@@ -59,7 +56,7 @@ fn main() -> eframe::Result {
         "MyRadio",
         native,
         Box::new(move |cc| {
-            let app = app::MyRadioApp::new(cc, cfg, repo, engine, repo_warning_for_app);
+            let app = myradio::app::MyRadioApp::new(cc, cfg, repo, engine, repo_warning_for_app);
             Ok(Box::new(app))
         }),
     )
