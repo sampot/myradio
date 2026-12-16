@@ -18,7 +18,9 @@ fn bindings() -> [(&'static str, HotKey); 5] {
     let mods = Modifiers::CONTROL | Modifiers::ALT;
 
     [
-        ("播放/暫停", HotKey::new(Some(mods), Code::Space)),
+        // `P` not `Space`: Cmd+Alt+Space collides with common macOS
+        // system/input-method shortcuts (observed 2026-12, SPEC §6.6 note).
+        ("播放/暫停", HotKey::new(Some(mods), Code::KeyP)),
         ("音量+", HotKey::new(Some(mods), Code::ArrowUp)),
         ("音量-", HotKey::new(Some(mods), Code::ArrowDown)),
         ("下一台", HotKey::new(Some(mods), Code::ArrowRight)),

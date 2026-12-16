@@ -46,7 +46,7 @@ cargo run --example gen_icons # 重新產生圖示資產
 
 | 快捷鍵(macOS / 其他) | 功能 |
 |---|---|
-| `⌘⌥Space` / `Ctrl+Alt+Space` | 播放/暫停 |
+| `⌘⌥P` / `Ctrl+Alt+P` | 播放/暫停 |
 | `⌘⌥↑` / `Ctrl+Alt+↑` | 音量 +5 |
 | `⌘⌥↓` / `Ctrl+Alt+↓` | 音量 −5 |
 | `⌘⌥→` / `Ctrl+Alt+→` | 下一台 |

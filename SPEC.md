@@ -400,11 +400,14 @@ CREATE INDEX idx_history_started ON play_history(started_at);
 
 | 動作 | macOS | Windows / Linux |
 |---|---|---|
-| 播放/暫停 | `Cmd+Alt+Space` | `Ctrl+Alt+Space` |
+| 播放/暫停 | `Cmd+Alt+P` | `Ctrl+Alt+P` |
 | 音量+ | `Cmd+Alt+↑` | `Ctrl+Alt+↑` |
 | 音量- | `Cmd+Alt+↓` | `Ctrl+Alt+↓` |
 | 下一台 | `Cmd+Alt+→` | `Ctrl+Alt+→` |
 | 上一台 | `Cmd+Alt+←` | `Ctrl+Alt+←` |
+
+> 註:播放/暫停原為 `Cmd+Alt+Space`,與 macOS 系統/常用程式
+> (輸入法、Spotlight 系列)衝突機率高,2026-12 改為 `P`。
 
 ### 6.7 主題
 - P0:跟隨系統深/淺(egui `Visuals::dark()` / `light()`)。
