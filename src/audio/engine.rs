@@ -772,4 +772,43 @@ mod tests {
         stop.store(true, Relaxed);
         let _ = handle.join();
     }
+
+    /// ICY metadata end-to-end (FR-06 / T2.6 support): a metadata-rich
+    /// station must deliver `Event::Metadata` through the whole pipeline.
+    ///
+    /// Run with: `cargo test -p myradio -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs network + audio device"]
+    fn real_station_icy_metadata() {
+        let (cmd_tx, cmd_rx) = bounded::<Command>(64);
+        let (event_tx, event_rx) = bounded::<Event>(256);
+        let stop = Arc::new(AtomicBool::new(false));
+        let gain = Arc::new(AtomicU32::new(1.0f32.to_bits()));
+        let events = collector(event_rx);
+        let stop_for_thread = stop.clone();
+        let handle = thread::spawn(move || {
+            let mut st = EngineState::new(cmd_rx, event_tx, stop_for_thread, gain, 8);
+            st.run_loop();
+        });
+
+        // KEXP: ICY metaint=4096, StreamTitle updates frequently.
+        cmd_tx
+            .send(Command::Play(StationRef::new(
+                2,
+                "KEXP",
+                "https://kexp-mp3-128.streamguys1.com/kexp128.mp3",
+            )))
+            .unwrap();
+
+        let got = wait_for(
+            &events,
+            |e| matches!(e, Event::Metadata { station_id: 2, title: Some(_) }),
+            Duration::from_secs(45),
+        );
+        assert!(got, "no ICY metadata within 45 s: {:?}", events.lock().unwrap());
+
+        cmd_tx.send(Command::Stop).unwrap();
+        stop.store(true, Relaxed);
+        let _ = handle.join();
+    }
 }
