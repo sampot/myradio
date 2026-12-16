@@ -140,9 +140,9 @@
 
 ### 6.1 任務
 
-- [ ] T3.1 設定頁(FR-12 P0 項):關閉行為、緩衝目標、關於(版本/授權)
-- [ ] T3.2 主題:跟隨系統深/淺切換正確、對比度檢查
-- [ ] T3.3 錯誤 UX 收尾:狀態列 + 重試按鈕;所有錯誤路径手動走查
+- [x] T3.1 設定頁(FR-12 P0 項):關閉行為、緩衝目標、關於(版本/授權)
+- [x] T3.2 主題:跟隨系統深/淺切換正確、對比度檢查
+- [x] T3.3 錯誤 UX 收尾:狀態列 + 重試按鈕;所有錯誤路径手動走查
 - [ ] T3.4 圖示設計:app icon + tray icon(三尺寸);Windows .ico / macOS .icns / Linux png
 - [ ] T3.5 macOS 打包:`.dmg`;signing + notarization 脚本(notarytool);unassigned 路徑文件化
 - [ ] T3.6 Windows 打包:NSIS 安裝程式;Linux:AppImage + `.deb`

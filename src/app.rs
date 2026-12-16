@@ -43,6 +43,13 @@ pub enum SearchStatus {
     Err(String),
 }
 
+/// Settings dialog visibility (FR-12 / T3.1). Values themselves live in
+/// `Config` and are applied + persisted on each edit.
+#[derive(Debug, Default)]
+pub struct SettingsState {
+    pub open: bool,
+}
+
 /// Outcome of a worker-thread search.
 enum SearchOutcome {
     Page { results: Vec<SearchStation>, offset: u32 },
@@ -108,13 +115,17 @@ pub struct MyRadioApp {
     last_rect: Option<egui::Rect>,
     last_maximized: bool,
 
+    // --- settings dialog (FR-12 / T3.1) ---
+    pub settings: SettingsState,
+
     // --- marquee (T2.6) ---
     marquee_offset: f32,
     marquee_text: String,
 
     // --- tray / hotkeys (FR-09 / FR-10) ---
     controls: AppControls,
-    tray: Option<TrayController>,
+    /// Public for the settings dialog hint (FR-12): tray availability.
+    pub tray: Option<TrayController>,
     /// Held for its Drop (unregisters hotkeys); None when unavailable.
     #[allow(dead_code)]
     hotkeys: Option<HotkeyManager>,
@@ -139,6 +150,13 @@ impl MyRadioApp {
 
         // Shared controls for tray/hotkeys (T2.8/T2.10).
         let ctx = cc.egui_ctx.clone();
+        // Theme (T3.2): "system" (default) is handled automatically by
+        // eframe; a manual cfg.theme overrides it.
+        match cfg.theme.as_str() {
+            "dark" => ctx.set_theme(egui::ThemePreference::Dark),
+            "light" => ctx.set_theme(egui::ThemePreference::Light),
+            _ => {}
+        }
         let controls = AppControls::new(engine.sender(), ctx.clone());
         controls.volume.store(volume, std::sync::atomic::Ordering::Relaxed);
         controls.muted.store(muted, std::sync::atomic::Ordering::Relaxed);
@@ -174,6 +192,7 @@ impl MyRadioApp {
             },
             search_last_edit: None,
             search_inflight: None,
+            settings: SettingsState::default(),
             open_history: None,
             volume,
             muted,
@@ -274,6 +293,32 @@ impl MyRadioApp {
         self.cfg.muted = m;
         self.controls.muted.store(m, std::sync::atomic::Ordering::Relaxed);
         self.engine.send(Command::SetMuted(m));
+    }
+
+    // --- settings (FR-12 / T3.1: 立即生效並持久化) ---
+
+    pub fn open_settings(&mut self) {
+        self.settings.open = true;
+    }
+
+    pub fn set_close_behavior(&mut self, v: &str) {
+        if matches!(v, "tray" | "quit") {
+            self.cfg.close_behavior = v.into();
+            self.save_cfg();
+        }
+    }
+
+    pub fn set_buffer_target(&mut self, secs: u32) {
+        self.cfg.buffer_target_secs = secs.clamp(2, 60);
+        self.engine.send(Command::SetBufferTarget(self.cfg.buffer_target_secs));
+        self.save_cfg();
+    }
+
+    /// Persist immediately (settings edits should not depend on a clean quit).
+    fn save_cfg(&mut self) {
+        if let Err(e) = self.cfg.save() {
+            tracing::error!(error = %e, "config save failed");
+        }
     }
 
     pub fn toggle_favorite(&mut self, id: i64, fav: bool) {
@@ -607,14 +652,16 @@ impl MyRadioApp {
         // --- now-playing line ---
         let line = self.now_playing_line();
         let available = ui.available_width();
+        // Theme-aware gray (T3.2 contrast: readable on both light/dark).
+        let text_color = ctx.global_style().visuals.weak_text_color();
         let font_id = egui::FontId::proportional(14.0);
-        let galley = ctx.fonts_mut(|f| f.layout_no_wrap(line.clone(), font_id, Color32::GRAY));
+        let galley = ctx.fonts_mut(|f| f.layout_no_wrap(line.clone(), font_id, text_color));
         let text_w = galley.size().x;
 
         if text_w <= available {
             let pos = ui.cursor().min;
             ui.advance_cursor_after_rect(egui::Rect::from_min_size(pos, galley.size()));
-            ui.painter().galley(pos, galley, Color32::GRAY);
+            ui.painter().galley(pos, galley, text_color);
         } else {
             // Marquee (T2.6): scroll right→left, clipping to the panel.
             const SPEED: f32 = 40.0; // points/second
@@ -630,7 +677,7 @@ impl MyRadioApp {
             self.marquee_offset = (self.marquee_offset + dt * SPEED) % cycle;
             let x = rect.max.x - self.marquee_offset;
             let painter = ui.painter().with_clip_rect(rect);
-            painter.galley(egui::pos2(x, rect.min.y), galley, Color32::GRAY);
+            painter.galley(egui::pos2(x, rect.min.y), galley, text_color);
             ctx.request_repaint();
         }
     }
@@ -690,6 +737,10 @@ impl App for MyRadioApp {
                         self.open_editor_add();
                     }
                     ui.add_space(4.0);
+                    if ui.button("設定…").clicked() {
+                        self.open_settings();
+                    }
+                    ui.add_space(4.0);
                     if ui.button("離開").clicked() {
                         self.quitting = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -721,6 +772,7 @@ impl App for MyRadioApp {
         crate::ui::station_list::draw_context_menu(self, &ctx);
         crate::ui::station_editor::draw(self, &ctx);
         crate::ui::search_panel::draw(self, &ctx);
+        crate::ui::settings::draw(self, &ctx);
     }
 }
 

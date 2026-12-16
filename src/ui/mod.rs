@@ -7,5 +7,6 @@
 
 pub mod player_bar;
 pub mod search_panel;
+pub mod settings;
 pub mod station_editor;
 pub mod station_list;

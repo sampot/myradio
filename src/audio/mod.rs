@@ -56,6 +56,8 @@ pub enum Command {
     SetMuted(bool),
     /// Manual retry after a non-retryable error (FR-13).
     Retry,
+    /// Live-tunable buffer target (FR-12 settings; clamped 2–60).
+    SetBufferTarget(u32),
 }
 
 /// Engine player states (SPEC §6.4 five states + Paused).

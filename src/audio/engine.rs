@@ -519,6 +519,13 @@ impl EngineState {
                     self.handle_command(Command::Play(s));
                 }
             }
+            Command::SetBufferTarget(secs) => {
+                let next = secs.clamp(2, 60);
+                if next != self.buffer_target_secs {
+                    tracing::info!(secs = next, "buffer target changed");
+                    self.buffer_target_secs = next;
+                }
+            }
         }
     }
 
