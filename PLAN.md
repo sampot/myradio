@@ -110,11 +110,11 @@
 ### 5.1 任務
 
 **Radio Browser 搜尋**
-- [ ] T2.1 `search/` client:鏡像清單 + 容錯降級、User-Agent、搜尋/篩選(國家/語言/標籤/codec)、分頁
-- [ ] T2.2 clickcount 回報(播放入库電台時,失敗僅 log 不阻斷)
-- [ ] T2.3 解析單元測試(mock 真實 JSON 樣本,含 2026-12-16 实测格式)
-- [ ] T2.4 搜尋面板 UI:debounce 300ms、結果列(favicon/tags/codec/bitrate/clickcount)、「入庫」按鈕、stationuuid 去重提示、HLS 電台標註「暫不支援」
-- [ ] T2.5 入庫後跳轉「全部」分頁並高亮
+- [x] T2.1 `search/` client:鏡像清單 + 容錯降級、User-Agent、搜尋/篩選(國家/語言/標籤/codec)、分頁
+- [x] T2.2 clickcount 回報(播放入库電台時,失敗僅 log 不阻斷)
+- [x] T2.3 解析單元測試(mock 真實 JSON 樣本,含 2026-12-16 实测格式)
+- [x] T2.4 搜尋面板 UI:debounce 300ms、結果列(favicon/tags/codec/bitrate/clickcount)、「入庫」按鈕、stationuuid 去重提示、HLS 電台標註「暫不支援」
+- [x] T2.5 入庫後跳轉「全部」分頁並高亮
 
 **中繼資料 UI**
 - [ ] T2.6 播放列整合 `Event::Metadata`:「Station — Track」顯示;過長 marquee 捲動

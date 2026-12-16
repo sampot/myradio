@@ -4,9 +4,47 @@
 use eframe::App;
 use egui::Ui;
 
+use crossbeam_channel::{Receiver, bounded};
+
 use crate::audio::{AudioEngine, Command, Event, PlayerState, StationRef};
 use crate::config::Config;
 use crate::library::{NewStation, Station, StationRepo};
+use crate::search::{SearchStation, client as rb};
+
+/// Search results page size (FR-07: 單頁 50 筆).
+pub const SEARCH_PAGE: u32 = 50;
+/// Auto-search debounce (FR-07).
+const SEARCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Search panel state (T2.4).
+#[derive(Debug, Default)]
+pub struct SearchState {
+    pub open: bool,
+    pub query: String,
+    pub country: String,
+    pub language: String,
+    pub tag: String,
+    pub codec: String,
+    pub results: Vec<SearchStation>,
+    /// Offset of the next "load more" page.
+    pub offset: u32,
+    pub status: SearchStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum SearchStatus {
+    #[default]
+    Idle,
+    Searching,
+    Done(usize),
+    Err(String),
+}
+
+/// Outcome of a worker-thread search.
+enum SearchOutcome {
+    Page { results: Vec<SearchStation>, offset: u32 },
+    Err(String),
+}
 
 /// Library tabs (FR-08 / T1.19).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -47,6 +85,14 @@ pub struct MyRadioApp {
     /// Station id whose context menu is open (right-click).
     pub context_menu: Option<i64>,
 
+    // --- search (FR-07 / T2.4) ---
+    pub search: SearchState,
+    search_rx: Receiver<SearchOutcome>,
+    /// Wall time of the last filter edit (debounce anchor).
+    search_last_edit: Option<std::time::Instant>,
+    /// Params of the in-flight/last sent search (dedupe re-fires).
+    search_inflight: Option<crate::search::SearchParams>,
+
     // --- history bookkeeping (FR-02) ---
     /// (station_id, history_row_id) of the currently open play_history row.
     open_history: Option<(i64, i64)>,
@@ -86,6 +132,13 @@ impl MyRadioApp {
             tab: Tab::All,
             editor: EditorState::default(),
             context_menu: None,
+            search: SearchState::default(),
+            search_rx: {
+                let (_tx, rx) = bounded::<SearchOutcome>(4);
+                rx
+            },
+            search_last_edit: None,
+            search_inflight: None,
             open_history: None,
             volume,
             muted,
@@ -254,9 +307,110 @@ impl MyRadioApp {
         }
     }
 
+    // --- search actions (FR-07 / T2.4–T2.5) ---
+
+    pub fn open_search(&mut self) {
+        self.search.open = true;
+        // Fire the first search immediately if a query is already typed.
+        if !self.search.query.trim().is_empty() && self.search.results.is_empty() {
+            self.search_now();
+        }
+    }
+
+    /// Called when a filter field changes: arms the 300 ms debounce.
+    pub fn search_touched(&mut self) {
+        self.search_last_edit = Some(std::time::Instant::now());
+    }
+
+    /// True when the debounce window elapsed and params differ from the
+    /// in-flight search.
+    pub fn search_due(&self) -> bool {
+        let Some(t) = self.search_last_edit else { return false };
+        if t.elapsed() < SEARCH_DEBOUNCE {
+            return false;
+        }
+        let params = crate::ui::search_panel::params_of(self, 0);
+        self.search_inflight.as_ref() != Some(&params)
+    }
+
+    /// Launch a worker-thread search (page 0, replaces results).
+    pub fn search_now(&mut self) {
+        self.search.offset = 0;
+        self.spawn_search(0, false);
+    }
+
+    /// Append the next page of results (T2.4 分頁).
+    pub fn search_load_more(&mut self) {
+        let offset = self.search.offset;
+        self.spawn_search(offset, true);
+    }
+
+    fn spawn_search(&mut self, offset: u32, append: bool) {
+        let params = crate::ui::search_panel::params_of(self, offset);
+        self.search_inflight = Some(params.clone());
+        self.search.status = SearchStatus::Searching;
+        self.search_last_edit = None;
+        let (tx, rx) = bounded::<SearchOutcome>(4);
+        // Replace the receiver so an older in-flight result is dropped.
+        self.search_rx = rx;
+        std::thread::spawn(move || {
+            let outcome = match rb::search(&params) {
+                Ok(results) => SearchOutcome::Page { results, offset },
+                Err(e) => SearchOutcome::Err(e.to_string()),
+            };
+            let _ = tx.send(outcome);
+        });
+        if !append {
+            // Keep old rows visible until the new page lands (no flicker).
+        }
+    }
+
+    /// Poll the worker channel (call every frame).
+    fn poll_search(&mut self) {
+        while let Ok(outcome) = self.search_rx.try_recv() {
+            match outcome {
+                SearchOutcome::Page { results, offset } => {
+                    if offset == 0 {
+                        self.search.results = results;
+                    } else {
+                        self.search.results.extend(results);
+                    }
+                    self.search.offset = offset + SEARCH_PAGE;
+                    let n = self.search.results.len();
+                    self.search.status = SearchStatus::Done(n);
+                }
+                SearchOutcome::Err(e) => self.search.status = SearchStatus::Err(e),
+            }
+        }
+    }
+
+    /// Import search result `i` into the library, then jump to the 全部 tab
+    /// and highlight it (T2.5).
+    pub fn import_search_result(&mut self, i: usize) {
+        let Some(s) = self.search.results.get(i).cloned() else { return };
+        if self.repo.exists_uuid(&s.stationuuid).unwrap_or(false) {
+            return; // dedupe (FR-07)
+        }
+        let new = s.to_new_station();
+        match self.repo.add(&new) {
+            Ok(station) => {
+                self.reload_stations();
+                self.tab = Tab::All;
+                self.selected = Some(station.id);
+                self.search.open = false; // jump to the library (T2.5)
+                self.repo_warning = None;
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "search import failed");
+                self.repo_warning = Some(format!("入庫失敗:{e}"));
+            }
+        }
+    }
+
     // --- events ---
 
     fn poll_engine_events(&mut self) {
+        self.poll_search();
         for ev in self.engine.poll_events() {
             match ev {
                 Event::State(s) => self.state = s,
@@ -275,6 +429,10 @@ impl MyRadioApp {
                     match self.repo.record_play_start(station_id, &station_name) {
                         Ok(hid) => self.open_history = Some((station_id, hid)),
                         Err(e) => tracing::error!(error = %e, "record_play_start failed"),
+                    }
+                    // FR-07: report the play to Radio Browser (best-effort).
+                    if let Some(uuid) = self.station_by_id(station_id).and_then(|s| s.rb_uuid) {
+                        rb::report_clickcount(&uuid);
                     }
                 }
                 Event::PlaybackStopped { station_id } => {
@@ -368,6 +526,9 @@ impl App for MyRadioApp {
         egui::Panel::top("menubar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("文件(|F)", |ui| {
+                    if ui.button("搜尋電台…").clicked() {
+                        self.open_search();
+                    }
                     if ui.button("新增電台…").clicked() {
                         self.open_editor_add();
                     }
@@ -401,6 +562,7 @@ impl App for MyRadioApp {
         // Overlays
         crate::ui::station_list::draw_context_menu(self, &ctx);
         crate::ui::station_editor::draw(self, &ctx);
+        crate::ui::search_panel::draw(self, &ctx);
     }
 }
 

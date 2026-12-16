@@ -1,0 +1,180 @@
+//! Radio Browser search panel (FR-07 / T2.4–T2.5): keyword + filters,
+//! debounced 300 ms auto-search, paged results, one-click import with
+//! stationuuid dedupe. Network runs on a worker thread (see app.rs).
+
+use crate::app::{MyRadioApp, SearchStatus, SEARCH_PAGE};
+use crate::search::SearchParams;
+use egui::RichText;
+
+pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
+    if !app.search.open {
+        return;
+    }
+
+    let mut close = false;
+    // Row index to import this frame.
+    let mut import: Option<usize> = None;
+    let mut load_more = false;
+
+    egui::Window::new("搜尋電台(Radio Browser)")
+        .collapsible(false)
+        .resizable(true)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .default_size([680.0, 480.0])
+        .show(ctx, |ui| {
+            // --- filters ---
+            ui.horizontal(|ui| {
+                ui.label("關鍵字");
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut app.search.query)
+                            .desired_width(180.0)
+                            .hint_text("電台名稱…"),
+                    )
+                    .changed()
+                {
+                    app.search_touched();
+                }
+                ui.label("國家");
+                if ui
+                    .add(egui::TextEdit::singleline(&mut app.search.country).desired_width(90.0))
+                    .changed()
+                {
+                    app.search_touched();
+                }
+                ui.label("標籤");
+                if ui
+                    .add(egui::TextEdit::singleline(&mut app.search.tag).desired_width(90.0))
+                    .changed()
+                {
+                    app.search_touched();
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("語言");
+                if ui
+                    .add(egui::TextEdit::singleline(&mut app.search.language).desired_width(90.0))
+                    .changed()
+                {
+                    app.search_touched();
+                }
+                ui.label("Codec");
+                if ui
+                    .add(egui::TextEdit::singleline(&mut app.search.codec).desired_width(90.0))
+                    .changed()
+                {
+                    app.search_touched();
+                }
+                if ui.button("搜尋").clicked() {
+                    app.search_now();
+                }
+            });
+
+            // --- status line ---
+            match &app.search.status {
+                SearchStatus::Idle => {}
+                SearchStatus::Searching => {
+                    ui.colored_label(egui::Color32::from_rgb(89, 140, 242), "⏳ 搜尋中…");
+                }
+                SearchStatus::Done(n) => {
+                    ui.label(RichText::new(format!("本頁 {n} 筆")).weak().small());
+                }
+                SearchStatus::Err(e) => {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(230, 77, 64),
+                        RichText::new(format!("⚠ {e}")).small(),
+                    );
+                }
+            }
+            ui.separator();
+
+            // --- results ---
+            let count = app.search.results.len();
+            let rows: Vec<_> = app.search.results.clone();
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for (i, s) in rows.into_iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            let mut meta: Vec<String> = Vec::new();
+                            if let Some(c) = &s.codec {
+                                meta.push(c.clone());
+                            }
+                            if let Some(b) = s.bitrate {
+                                meta.push(format!("{b}k"));
+                            }
+                            if let Some(cc) = s.clickcount {
+                                meta.push(format!("🔊{cc}"));
+                            }
+                            if let Some(t) = &s.tags {
+                                // Truncated tag display (FR-07).
+                                let tags: Vec<&str> = t.split(',').take(3).collect();
+                                meta.push(tags.join("/"));
+                            }
+                            if s.is_hls() {
+                                meta.push("HLS 暫不支援".into());
+                            }
+                            ui.label(RichText::new(s.name.clone()).strong());
+                            if !meta.is_empty() {
+                                ui.label(RichText::new(format!("({})", meta.join(" · "))).small().weak());
+                            }
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let already = app.repo.exists_uuid(&s.stationuuid).unwrap_or(false);
+                                if already {
+                                    ui.colored_label(egui::Color32::GRAY, "已入庫");
+                                } else if ui.small_button("＋ 入庫").clicked() {
+                                    import = Some(i);
+                                }
+                            });
+                        });
+                    }
+                });
+
+            if count >= SEARCH_PAGE as usize {
+                ui.separator();
+                if ui.button("載入更多…").clicked() {
+                    load_more = true;
+                }
+            }
+        });
+
+    if let Some(i) = import {
+        app.import_search_result(i);
+    }
+    if load_more {
+        app.search_load_more();
+    }
+
+    // Debounced auto-search (300 ms after the last edit; FR-07).
+    if app.search_due() {
+        app.search_now();
+    }
+
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        close = true;
+    }
+    if close {
+        app.search.open = false;
+    }
+}
+
+/// Build the current filter set as [`SearchParams`].
+pub fn params_of(app: &MyRadioApp, offset: u32) -> SearchParams {
+    SearchParams {
+        name: app.search.query.clone(),
+        country: non_empty(&app.search.country),
+        language: non_empty(&app.search.language),
+        tag: non_empty(&app.search.tag),
+        codec: non_empty(&app.search.codec),
+        limit: SEARCH_PAGE,
+        offset,
+    }
+}
+
+fn non_empty(s: &str) -> Option<String> {
+    if s.trim().is_empty() {
+        None
+    } else {
+        Some(s.trim().to_string())
+    }
+}

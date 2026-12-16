@@ -13,7 +13,7 @@ egui = "0.38.1"
 # Audio pipeline (validated in M0 spike)
 symphonia = { version = "0.6.1", features = ["mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav"] }
 cpal = "0.18.2"
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "blocking"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "blocking", "query", "json"] }
 crossbeam-channel = "0.5.17"
 
 # Data / config

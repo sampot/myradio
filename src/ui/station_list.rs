@@ -14,6 +14,9 @@ pub fn draw(app: &mut MyRadioApp, ui: &mut Ui) {
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.small_button("🔍 搜尋").clicked() {
+                app.open_search();
+            }
             if ui.small_button("＋ 新增電台").clicked() {
                 app.open_editor_add();
             }

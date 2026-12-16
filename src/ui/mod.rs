@@ -6,5 +6,6 @@
 //! - [`station_editor`]: add/edit dialog (T1.18)
 
 pub mod player_bar;
+pub mod search_panel;
 pub mod station_editor;
 pub mod station_list;

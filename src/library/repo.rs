@@ -189,6 +189,15 @@ impl StationRepo {
     }
 
     /// Is this URL already in the library (by `url` or `url_resolved`)?
+    /// True when a station with this Radio Browser uuid is already in the
+    /// library (FR-07 dedupe, T2.4).
+    pub fn exists_uuid(&self, uuid: &str) -> rusqlite::Result<bool> {
+        let n: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM stations WHERE rb_uuid = ?1", [uuid], |r| r.get(0))?;
+        Ok(n > 0)
+    }
+
     pub fn url_exists(&self, url: &str, exclude_id: Option<i64>) -> rusqlite::Result<bool> {
         let sql = match exclude_id {
             Some(_) => "SELECT 1 FROM stations WHERE (url = ?1 OR url_resolved = ?1) AND id != ?2",
