@@ -117,15 +117,15 @@
 - [x] T2.5 入庫後跳轉「全部」分頁並高亮
 
 **中繼資料 UI**
-- [ ] T2.6 播放列整合 `Event::Metadata`:「Station — Track」顯示;過長 marquee 捲動
-- [ ] T2.7 無 metadata 降級顯示(電台名 + codec/bitrate)
+- [x] T2.6 播放列整合 `Event::Metadata`:「Station — Track」顯示;過長 marquee 捲動
+- [x] T2.7 無 metadata 降級顯示(電台名 + codec/bitrate)
 
 **系統匣**
-- [ ] T2.8 `tray.rs`:圖示(三狀態)、選單(FR-09 完整項)、現在播放文字更新
-- [ ] T2.9 關閉行為接線(tray/quit 設定項生效)
+- [x] T2.8 `tray.rs`:圖示(三狀態)、選單(FR-09 完整項)、現在播放文字更新
+- [x] T2.9 關閉行為接線(tray/quit 設定項生效)
 
 **全域快捷鍵**
-- [ ] T2.10 `hotkeys.rs`:預設按鍵注册(SPEC §6.6)、失败僅提示不崩潰
+- [x] T2.10 `hotkeys.rs`:預設按鍵注册(SPEC §6.6)、失败僅提示不崩潰
 - [ ] T2.11 背景控制驗證:視窗隱藏時播放/暫停/換台/音量可用
 
 ### 5.2 出口條件(M2 驗收)

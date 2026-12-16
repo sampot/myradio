@@ -5,6 +5,7 @@
 mod app;
 mod audio;
 mod config;
+mod controls;
 mod hotkeys;
 mod library;
 mod logging;

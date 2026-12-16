@@ -74,6 +74,29 @@ impl PlayerState {
     pub fn is_active(&self) -> bool {
         matches!(self, PlayerState::Buffering | PlayerState::Playing | PlayerState::Reconnecting { .. })
     }
+
+    /// Stable discriminant for the shared state cell (controls.rs).
+    pub fn as_u8(&self) -> u8 {
+        match self {
+            PlayerState::Stopped => 0,
+            PlayerState::Buffering => 1,
+            PlayerState::Playing => 2,
+            PlayerState::Paused => 3,
+            PlayerState::Reconnecting { .. } => 4,
+            PlayerState::Error { .. } => 5,
+        }
+    }
+
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => PlayerState::Buffering,
+            2 => PlayerState::Playing,
+            3 => PlayerState::Paused,
+            4 => PlayerState::Reconnecting { attempt: 1 },
+            5 => PlayerState::Error { message: String::new(), retryable: false },
+            _ => PlayerState::Stopped,
+        }
+    }
 }
 
 /// Engine → UI.
@@ -91,6 +114,9 @@ pub enum Event {
     PlaybackStarted { station_id: i64, station_name: String },
     /// Audio session ended (pause/stop/switch) → UI closes the history row.
     PlaybackStopped { station_id: i64 },
+    /// Volume/mute changed (echo of `SetVolume`/`SetMuted`, including
+    /// changes made from tray/hotkeys) → UI syncs its sliders.
+    Volume { volume: u8, muted: bool },
 }
 
 /// Shared playback gain (f32 bits): 0.0 when muted, vol/100 otherwise.

@@ -8,8 +8,11 @@ use crossbeam_channel::{Receiver, bounded};
 
 use crate::audio::{AudioEngine, Command, Event, PlayerState, StationRef};
 use crate::config::Config;
+use crate::controls::AppControls;
+use crate::hotkeys::HotkeyManager;
 use crate::library::{NewStation, Station, StationRepo};
 use crate::search::{SearchStation, client as rb};
+use crate::tray::{TrayAction, TrayController};
 
 /// Search results page size (FR-07: 單頁 50 筆).
 pub const SEARCH_PAGE: u32 = 50;
@@ -104,21 +107,53 @@ pub struct MyRadioApp {
     // --- window persistence (T1.20) ---
     last_rect: Option<egui::Rect>,
     last_maximized: bool,
+
+    // --- marquee (T2.6) ---
+    marquee_offset: f32,
+    marquee_text: String,
+
+    // --- tray / hotkeys (FR-09 / FR-10) ---
+    controls: AppControls,
+    tray: Option<TrayController>,
+    /// Held for its Drop (unregisters hotkeys); None when unavailable.
+    #[allow(dead_code)]
+    hotkeys: Option<HotkeyManager>,
+    window_visible: bool,
+    /// Set when the user explicitly quits (bypasses close→tray).
+    quitting: bool,
 }
 
 impl MyRadioApp {
     pub fn new(
-        _cc: &eframe::CreationContext<'_>,
+        cc: &eframe::CreationContext<'_>,
         cfg: Config,
         repo: StationRepo,
         engine: AudioEngine,
-        repo_warning: Option<String>,
+        mut repo_warning: Option<String>,
     ) -> Self {
         let stations = repo.list().unwrap_or_else(|e| {
             tracing::error!(error = %e, "station list load failed");
             Vec::new()
         });
         let (volume, muted) = (cfg.volume, cfg.muted);
+
+        // Shared controls for tray/hotkeys (T2.8/T2.10).
+        let ctx = cc.egui_ctx.clone();
+        let controls = AppControls::new(engine.sender(), ctx.clone());
+        controls.volume.store(volume, std::sync::atomic::Ordering::Relaxed);
+        controls.muted.store(muted, std::sync::atomic::Ordering::Relaxed);
+
+        let tray = TrayController::new("未在播放", &ctx);
+        let hotkeys = HotkeyManager::new(controls.clone());
+        if hotkeys.is_none() {
+            repo_warning = Some(
+                match repo_warning {
+                    Some(w) => format!("{w};{}", crate::hotkeys::HotkeyManager::summary()),
+                    None => crate::hotkeys::HotkeyManager::summary().into(),
+                },
+            );
+        }
+
         let mut app = Self {
             repo,
             repo_warning,
@@ -144,6 +179,13 @@ impl MyRadioApp {
             muted,
             last_rect: None,
             last_maximized: false,
+            marquee_offset: 0.0,
+            marquee_text: String::new(),
+            controls,
+            tray,
+            hotkeys,
+            window_visible: true,
+            quitting: false,
         };
         app.sync_playlist();
         // Engine starts at defaults; push the persisted volume state (FR-03).
@@ -158,6 +200,12 @@ impl MyRadioApp {
             .iter()
             .map(|s| StationRef::new(s.id, s.name.clone(), s.play_url().to_string()))
             .collect();
+        // Tray/hotkey "play" while stopped starts the first station (FR-09).
+        if let Some(first) = list.first() {
+            if let Ok(mut g) = self.controls.default_station.lock() {
+                *g = Some(first.clone());
+            }
+        }
         self.engine.send(Command::SetPlaylist(list));
     }
 
@@ -217,12 +265,14 @@ impl MyRadioApp {
     pub fn set_volume(&mut self, v: u8) {
         self.volume = v.min(100);
         self.cfg.volume = self.volume;
+        self.controls.volume.store(self.volume, std::sync::atomic::Ordering::Relaxed);
         self.engine.send(Command::SetVolume(self.volume));
     }
 
     pub fn set_muted(&mut self, m: bool) {
         self.muted = m;
         self.cfg.muted = m;
+        self.controls.muted.store(m, std::sync::atomic::Ordering::Relaxed);
         self.engine.send(Command::SetMuted(m));
     }
 
@@ -413,7 +463,17 @@ impl MyRadioApp {
         self.poll_search();
         for ev in self.engine.poll_events() {
             match ev {
-                Event::State(s) => self.state = s,
+                Event::State(s) => {
+                    self.controls.state.store(s.as_u8(), std::sync::atomic::Ordering::Relaxed);
+                    self.state = s;
+                }
+                Event::Volume { volume, muted } => {
+                    // Echo of a tray/hotkey volume change (FR-03 sync).
+                    self.volume = volume;
+                    self.muted = muted;
+                    self.cfg.volume = volume;
+                    self.cfg.muted = muted;
+                }
                 Event::Metadata { station_id, title } => {
                     // Ignore late titles from an older session's network thread.
                     if self.now_playing.as_ref().map(|s| s.id) == Some(station_id) {
@@ -461,12 +521,65 @@ impl MyRadioApp {
             if let Some(max) = vi.maximized {
                 self.last_maximized = max;
             }
+            if let Some(vis) = vi.visible() {
+                self.window_visible = vis;
+            }
         });
+    }
+
+    /// Process tray menu actions (FR-09 / T2.9).
+    fn poll_tray(&mut self, ctx: &egui::Context) {
+        // Keep icon + menu in sync with the player (only rebuilds on change).
+        let line = if self.state.is_active() || self.state == PlayerState::Paused {
+            self.now_playing_line()
+        } else {
+            String::new()
+        };
+        let Some(tray) = self.tray.as_mut() else { return };
+        for action in tray.poll() {
+            match action {
+                TrayAction::TogglePlay => self.controls.toggle_play(),
+                TrayAction::Next => self.controls.next(),
+                TrayAction::Prev => self.controls.prev(),
+                TrayAction::ShowHideWindow => {
+                    if self.window_visible {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                    } else {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    }
+                }
+                TrayAction::Quit => {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+        tray.update(&self.state, &line);
+    }
+
+    /// Close = hide to tray when configured (FR-09 / T2.9); an explicit
+    /// quit (tray menu / 文件→離開) bypasses this.
+    fn handle_close_request(&mut self, ctx: &egui::Context) {
+        let close_requested = ctx.input(|i| i.viewport().close_requested());
+        if !close_requested || self.quitting {
+            return;
+        }
+        let to_tray = self.cfg.close_behavior == "tray" && self.tray.is_some();
+        if to_tray {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+        // else: let the window close (app exits; Drop persists state).
     }
 
     // --- drawing helpers shared by ui/* ---
 
-    pub fn draw_now_playing(&self, ui: &mut Ui) {
+    /// Header line: state indicator + now-playing text (FR-06).
+    ///
+    /// Long titles scroll as a marquee (T2.6); when no ICY metadata has
+    /// arrived the station name plus known codec/bitrate is shown (T2.7).
+    pub fn draw_now_playing(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         use egui::{Color32, RichText};
         let (icon, text, color): (&str, String, Color32) = match &self.state {
             PlayerState::Stopped => ("⏹", "停止".into(), Color32::GRAY),
@@ -490,12 +603,54 @@ impl MyRadioApp {
             }
         });
         ui.separator();
-        let line = match (&self.now_playing, &self.metadata) {
-            (Some(s), Some(t)) => format!("{} — {}", s.name, t),
-            (Some(s), None) => s.name.clone(),
-            (None, _) => "未在播放".into(),
-        };
-        ui.label(RichText::new(line).strong());
+
+        // --- now-playing line ---
+        let line = self.now_playing_line();
+        let available = ui.available_width();
+        let font_id = egui::FontId::proportional(14.0);
+        let galley = ctx.fonts_mut(|f| f.layout_no_wrap(line.clone(), font_id, Color32::GRAY));
+        let text_w = galley.size().x;
+
+        if text_w <= available {
+            let pos = ui.cursor().min;
+            ui.advance_cursor_after_rect(egui::Rect::from_min_size(pos, galley.size()));
+            ui.painter().galley(pos, galley, Color32::GRAY);
+        } else {
+            // Marquee (T2.6): scroll right→left, clipping to the panel.
+            const SPEED: f32 = 40.0; // points/second
+            const GAP: f32 = 60.0; // pause between passes
+            if self.marquee_text != line {
+                self.marquee_text = line.clone();
+                self.marquee_offset = 0.0;
+            }
+            let rect = ui.available_rect_before_wrap();
+            ui.allocate_rect(rect, egui::Sense::hover());
+            let dt = ctx.input(|i| i.unstable_dt).min(0.1);
+            let cycle = text_w + available + GAP;
+            self.marquee_offset = (self.marquee_offset + dt * SPEED) % cycle;
+            let x = rect.max.x - self.marquee_offset;
+            let painter = ui.painter().with_clip_rect(rect);
+            painter.galley(egui::pos2(x, rect.min.y), galley, Color32::GRAY);
+            ctx.request_repaint();
+        }
+    }
+
+    /// "Station — Track" when metadata is known; otherwise the degraded
+    /// display: name + codec/bitrate (FR-06 / T2.7).
+    fn now_playing_line(&self) -> String {
+        let Some(s) = &self.now_playing else { return "未在播放".into() };
+        if let Some(track) = &self.metadata {
+            return format!("{} — {}", s.name, track);
+        }
+        // No track yet: enrich with library codec/bitrate when known.
+        match self.stations.iter().find(|x| x.id == s.id) {
+            Some(lib) => match (&lib.codec, lib.bitrate) {
+                (Some(c), Some(b)) => format!("{} [{c}·{b}k]", s.name),
+                (Some(c), None) => format!("{} [{c}]", s.name),
+                _ => s.name.clone(),
+            },
+            None => s.name.clone(),
+        }
     }
 }
 
@@ -504,6 +659,8 @@ impl App for MyRadioApp {
         let ctx = ui.ctx().clone();
         self.poll_engine_events();
         self.track_window(&ctx);
+        self.poll_tray(&ctx);
+        self.handle_close_request(&ctx);
 
         // Keep repainting while the engine may push events (live states).
         if self.state.is_active() {
@@ -534,6 +691,7 @@ impl App for MyRadioApp {
                     }
                     ui.add_space(4.0);
                     if ui.button("離開").clicked() {
+                        self.quitting = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 });

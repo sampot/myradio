@@ -99,6 +99,11 @@ let msg = if let Some(s) = p.downcast_ref::<&str>() {
         let _ = self.cmd_tx.send(cmd);
     }
 
+    /// Cloneable sender for background controllers (tray/hotkeys).
+    pub fn sender(&self) -> Sender<Command> {
+        self.cmd_tx.clone()
+    }
+
     /// Drain all pending events (call once per UI frame).
     pub fn poll_events(&self) -> Vec<Event> {
         let Ok(rx) = self.event_rx.lock() else { return Vec::new() };
@@ -500,10 +505,12 @@ impl EngineState {
             Command::SetVolume(v) => {
                 self.volume = v.min(100);
                 self.apply_gain();
+                self.emit_volume();
             }
             Command::SetMuted(m) => {
                 self.muted = m;
                 self.apply_gain();
+                self.emit_volume();
             }
             Command::Retry => {
                 if matches!(self.state, PlayerState::Error { .. }) && self.current.is_some() {
@@ -529,6 +536,11 @@ impl EngineState {
     fn apply_gain(&mut self) {
         let g: f32 = if self.muted { 0.0 } else { (self.volume as f32) / 100.0 };
         self.gain.store(g.to_bits(), Relaxed);
+    }
+
+    /// Echo volume/mute back to the UI (slider sync after tray/hotkey changes).
+    fn emit_volume(&self) {
+        self.emit(Event::Volume { volume: self.volume, muted: self.muted });
     }
 
     // --- events ---

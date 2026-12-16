@@ -32,8 +32,9 @@ pub fn draw(app: &mut MyRadioApp, ui: &mut Ui) {
 
         ui.separator();
 
-        // --- state indicator (SPEC §6.4) ---
-        app.draw_now_playing(ui);
+        // --- state indicator (SPEC §6.4) + now playing (FR-06) ---
+        let ctx = ui.ctx().clone();
+        app.draw_now_playing(ui, &ctx);
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // --- volume (FR-03) ---
