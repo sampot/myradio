@@ -9,7 +9,7 @@
 !define WEBSITE "https://github.com/sampot/myradio"
 
 ; 版本由 CI 以 /D 注入:cargo 版本同步(见 release.yml)
-!ifneq APP_VERSION ""
+!ifdef APP_VERSION
   !define VERSION "${APP_VERSION}"
 !else
   !define VERSION "0.0.0"

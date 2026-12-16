@@ -80,5 +80,6 @@ DESKTOP
 "$LDEPLOY" --appdir "$APPDIR" --output appimage || \
   echo "    AppImage 建置失敗(缺 FUSE?);.deb 仍可用"
 mv -v MyRadio*.AppImage dist/ 2>/dev/null || true
+rm -rf "$APPDIR"
 
 echo "==> done: $(ls dist/*.deb dist/*.AppImage 2>/dev/null || true)"

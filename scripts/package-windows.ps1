@@ -16,6 +16,9 @@ if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
     $env:Path = "$env:Path;C:\ProgramData\chocolatey\bin;C:\Program Files (x86)\NSIS"
 }
 makensis "/DAPP_VERSION=$version" packaging/windows/installer.nsi
+if ($LASTEXITCODE -ne 0) { throw "makensis 失败 (exit $LASTEXITCODE)" }
 
+$exe = Get-ChildItem dist\*-setup.exe -ErrorAction SilentlyContinue
+if (-not $exe) { throw "找不到 setup.exe — 打包失败" }
 Write-Host "==> done:"
-Get-ChildItem dist\*.exe | ForEach-Object { Write-Host "    $($_.FullName)" }
+$exe | ForEach-Object { Write-Host "    $($_.FullName)" }

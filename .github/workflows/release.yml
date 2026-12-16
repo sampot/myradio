@@ -17,13 +17,15 @@ jobs:
         include:
           - os: macos-latest
             script: ./scripts/package-macos.sh
-            artifact: MyRadio-*.dmg
+            upload-path: dist/MyRadio-*.dmg
           - os: ubuntu-latest
             script: ./scripts/package-linux.sh
-            artifact: myradio_*.deb
+            upload-path: |
+              dist/*.deb
+              dist/*.AppImage
           - os: windows-latest
             script: powershell -File scripts/package-windows.ps1
-            artifact: MyRadio-*-setup.exe
+            upload-path: dist/*-setup.exe
     steps:
       - uses: actions/checkout@v4
 
@@ -56,7 +58,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: myradio-${{ matrix.os }}
-          path: ${{ matrix.artifact }}
+          path: ${{ matrix.upload-path }}
+          if-no-files-found: error
 
   release:
     name: GitHub Release (draft)
