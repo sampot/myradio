@@ -18,12 +18,18 @@ mkdir -p dist
 echo "==> .deb"
 DEB_ROOT="dist/deb-root"
 rm -rf "$DEB_ROOT"
-install -Dm755 target/release/myradio "$DEB_ROOT/usr/bin/myradio"
-install -Dm644 assets/icons/hicolor/512x512/apps/myradio.png \
+# NOTE: plain mkdir+cp instead of `install -D` — the runner's install
+# failed with a bare "No such file or directory" on 2026-12-16 first run.
+mkdir -p "$DEB_ROOT/usr/bin" "$DEB_ROOT/DEBIAN" \
+  "$DEB_ROOT/usr/share/icons/hicolor/512x512/apps" \
+  "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps" \
+  "$DEB_ROOT/usr/share/applications"
+cp target/release/myradio "$DEB_ROOT/usr/bin/myradio"
+chmod 755 "$DEB_ROOT/usr/bin/myradio"
+cp assets/icons/hicolor/512x512/apps/myradio.png \
   "$DEB_ROOT/usr/share/icons/hicolor/512x512/apps/myradio.png"
-install -Dm644 assets/icons/hicolor/256x256/apps/myradio.png \
+cp assets/icons/hicolor/256x256/apps/myradio.png \
   "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/myradio.png"
-mkdir -p "$DEB_ROOT/usr/share/applications"
 cat > "$DEB_ROOT/usr/share/applications/myradio.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
@@ -34,8 +40,6 @@ Icon=myradio
 Categories=AudioVideo;Audio;Player;
 Terminal=false
 DESKTOP
-install -Dm644 "$DEB_ROOT/usr/share/applications/myradio.desktop" \
-  "$DEB_ROOT/usr/share/applications/myradio.desktop"
 cat > "$DEB_ROOT/DEBIAN/control" <<CTRL
 Package: myradio
 Version: $VERSION

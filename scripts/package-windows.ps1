@@ -12,7 +12,8 @@ New-Item -ItemType Directory -Force -Path dist | Out-Null
 Write-Host "==> NSIS installer"
 if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
     choco install nsis -y --no-progress
-    $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + $env:Path
+    # choco 装完后本 session 的 PATH 不一定更新;显式补上已知位置。
+    $env:Path = "$env:Path;C:\ProgramData\chocolatey\bin;C:\Program Files (x86)\NSIS"
 }
 makensis "/DAPP_VERSION=$version" packaging/windows/installer.nsi
 
