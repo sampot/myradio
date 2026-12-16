@@ -16,6 +16,8 @@
 !endif
 
 Unicode true
+!include "MUI2.nsh"
+
 Name "${APP_NAME} ${VERSION}"
 OutFile "..\..\dist\${APP_NAME}-${VERSION}-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\${APP_NAME}"
@@ -26,7 +28,7 @@ RequestExecutionLevel user ; 免管理員(per-user 安裝)
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_LANGUAGE "English"
-!insertmacro MUI_LANGUAGE "TraditionalChinese"
+!insertmacro MUI_LANGUAGE "TradChinese"
 
 Section "Install"
   SetOutPath "$INSTDIR"
