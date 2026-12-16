@@ -1,5 +1,7 @@
 # v0.1.0 發版清單
 
+**狀態:已發布(2026-12-17)** — https://github.com/sampot/myradio/releases/tag/v0.1.0
+
 狀態圖例:✅ 已完成 · ⏳ 進行中 · ⬜ 待辦 · ⛔ 受阻
 
 ## 1. 品質閘門
