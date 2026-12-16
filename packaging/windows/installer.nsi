@@ -1,4 +1,4 @@
-; MyRadio Windows 安裝程式(T3.6)— NSIS 3 腳本
+﻿; MyRadio Windows 安裝程式(T3.6)— NSIS 3 腳本
 ; 用法(於 windows-latest 或本機 Windows,先跑 cargo build --release):
 ;   makensis packaging/windows/installer.nsi
 ; 產出:dist/MyRadio-<version>-setup.exe

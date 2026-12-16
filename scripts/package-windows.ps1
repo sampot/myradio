@@ -1,4 +1,4 @@
-# MyRadio Windows 打包(T3.6 / T3.7)
+﻿# MyRadio Windows 打包(T3.6 / T3.7)
 # 由 release.yml 呼叫:建置 release → 產 NSIS 安裝程式。
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
