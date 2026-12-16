@@ -62,6 +62,7 @@ impl TrayController {
         let ctx2 = ctx.clone();
         let handler: std::sync::Arc<dyn Fn(tray_icon::menu::MenuEvent) + Send + Sync + 'static> =
             std::sync::Arc::new(move |ev| {
+                tracing::info!(id = %ev.id.0, "tray menu click");
                 let action = match ev.id.0.as_str() {
                     ID_TOGGLE => Some(TrayAction::TogglePlay),
                     ID_PREV => Some(TrayAction::Prev),

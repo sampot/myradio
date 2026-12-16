@@ -124,6 +124,9 @@ pub struct MyRadioApp {
 
     // --- tray / hotkeys (FR-09 / FR-10) ---
     controls: AppControls,
+    /// Shared egui context (for waking the loop from logic(); same one the
+    /// tray/hotkey handlers hold).
+    ctx: egui::Context,
     /// Public for the settings dialog hint (FR-12): tray availability.
     pub tray: Option<TrayController>,
     /// Held for its Drop (unregisters hotkeys); None when unavailable.
@@ -201,6 +204,7 @@ impl MyRadioApp {
             marquee_offset: 0.0,
             marquee_text: String::new(),
             controls,
+            ctx: ctx.clone(),
             tray,
             hotkeys,
             window_visible: true,
@@ -582,6 +586,7 @@ impl MyRadioApp {
         };
         let Some(tray) = self.tray.as_mut() else { return };
         for action in tray.poll() {
+            tracing::info!(?action, "tray action");
             match action {
                 TrayAction::TogglePlay => self.controls.toggle_play(),
                 TrayAction::Next => self.controls.next(),
@@ -702,17 +707,26 @@ impl MyRadioApp {
 }
 
 impl App for MyRadioApp {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
+    /// Runs every frame — **including while the window is hidden**. Tray
+    /// menu clicks and engine events must be processed here, not in `ui()`
+    /// (which eframe skips when hidden), or tray actions silently pile up
+    /// in the channel with no effect.
+    fn logic(&mut self, _ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let ctx = self.ctx.clone();
         self.poll_engine_events();
         self.track_window(&ctx);
         self.poll_tray(&ctx);
         self.handle_close_request(&ctx);
 
-        // Keep repainting while the engine may push events (live states).
-        if self.state.is_active() {
+        // Keep repainting while the engine may push events (live states) or
+        // a search worker may deliver results.
+        if self.state.is_active() || self.search.status == SearchStatus::Searching {
             ctx.request_repaint();
         }
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
 
         if let Some(w) = self.repo_warning.clone() {
             use egui::{Color32, RichText};
