@@ -91,6 +91,6 @@ impl HotkeyManager {
 
     /// Human-readable summary for the status area (FR-10: 失敗僅提示).
     pub fn summary() -> &'static str {
-        "全域快捷鍵已停用(可能被其他程式占用)"
+        "全域快捷鍵已停用(可能被其他程式佔用)"
     }
 }

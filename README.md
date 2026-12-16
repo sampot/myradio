@@ -18,7 +18,7 @@
 
 ## 安裝
 
-至 [Releases](../../releases) 下載对应平台安裝包:
+至 [Releases](../../releases) 下載對應平台安裝包:
 
 | 平台 | 檔案 |
 |---|---|
@@ -26,7 +26,7 @@
 | Windows | `MyRadio-x.y.z-setup.exe`(per-user,免管理員) |
 | Linux | `.deb`(Debian/Ubuntu)或 `.AppImage` |
 
-> ⚠️ 发布套件目前**未簽章/未公證**:
+> ⚠️ 發佈套件目前**未簽章/未公證**:
 > - macOS:首次開啟需右鍵→打開(或 `xattr -dr com.apple.quarantine /Applications/MyRadio.app`)
 > - Linux:AppImage 需 `chmod +x`
 >
@@ -52,7 +52,7 @@ cargo run --example gen_icons # 重新產生圖示資產
 | `⌘⌥→` / `Ctrl+Alt+→` | 下一台 |
 | `⌘⌥←` / `Ctrl+Alt+←` | 上一台 |
 
-快捷鍵被其他程式占用時,app 會提示但不影響其他功能。
+快捷鍵被其他程式佔用時,app 會提示但不影響其他功能。
 
 ## 已知限制
 

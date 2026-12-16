@@ -48,13 +48,13 @@
 
 ## 4. ICY metadata — 重要發現
 
-1. **長度位元組以 16-byte 為單位**(ICY 協議的著名冷門細節):metaint 後的第一個 byte `L` 表示後面有 `L×16` bytes 的 metadata 區塊(null padding 補齊到 16 的倍數)。用「L = bytes」實作會整個错位、音訊流混入二進位垃圾 → MP3 解碼中途炸掉(`invalid audio buffer signal spec`)。這是本 spike 最大的一課,已写入 `icy.rs` 文件與單元測試。
+1. **長度位元組以 16-byte 為單位**(ICY 協議的著名冷門細節):metaint 後的第一個 byte `L` 表示後面有 `L×16` bytes 的 metadata 區塊(null padding 補齊到 16 的倍數)。用「L = bytes」實作會整個錯位、音訊流混入二進位垃圾 → MP3 解碼中途炸掉(`invalid audio buffer signal spec`)。這是本 spike 最大的一課,已寫入 `icy.rs` 文件與單元測試。
 2. **未跳脫單引號**:walmradio 送出 `StreamTitle='The Day Isn't Long Enough…'`(Isn't 的 `'` 未跳脫)。天真掃描會在字中間截斷。解法:閉合引號必須「後隨 `;` 或結尾」。
 3. 實測解析成功:
    - walmradio:`Overture / Food, Glorious Food by Original Broadway Cast of Oliver! - …`
    - KEXP:`Sinkane feat. Mdou Moctar - So It Goes`
    - Christmas FM:`Spice Girls - Christmas Wrapping`(含巢狀引號的長標題也正常)
-4. 無 metadata 或空標題(`StreamTitle=''`)的降級路徑:保留上一個標題/顯示電台名 — 逻辑已驗證。
+4. 無 metadata 或空標題(`StreamTitle=''`)的降級路徑:保留上一個標題/顯示電台名 — 邏輯已驗證。
 
 ## 5. 重連與錯誤處理
 
@@ -71,20 +71,20 @@ Release build,兩個 spike 同時播放(10 分鐘),每 15s 取樣 `ps`:
 | | MP3 spike | AAC spike |
 |---|---|---|
 | RSS(啟動→穩態) | 31.8 → 33.8 MB | ~26.0 MB(平) |
-| 557s 內增長 | +96 KB(無泄漏跡象) | +128 KB |
+| 557s 內增長 | +96 KB(無洩漏跡象) | +128 KB |
 | CPU 平均 / 峰值 | 0.75% / 1.5% | 0.36% / 1.0% |
 
-對照 NFR-01(待機 <100 MB、播放 CPU <5%):**餘裕極大**。記憶體大宗為 30s 緩衝上限(48kHz stereo f32 ≈ 11.5 MB 滿載)與 TLS/解码器常量開銷;M1 可視需求把緩衝上限降到 10s。
+對照 NFR-01(待機 <100 MB、播放 CPU <5%):**餘裕極大**。記憶體大宗為 30s 緩衝上限(48kHz stereo f32 ≈ 11.5 MB 滿載)與 TLS/解碼器常量開銷;M1 可視需求把緩衝上限降到 10s。
 
 ## 7. 對 M1 的調整建議
 
 1. **h2→h1.1 自動降級**:連線失敗/空白回應時自動以 HTTP/1.1 重試一次(SPEC §7.1.2)。
 2. **ICY 剝離器直接移植**:`spike/src/icy.rs` 已含完整狀態機 + 16-byte 單位 + 引號處理 + 16 個單元測試,可原樣搬進 `src/audio/`。
-3. **轉換器(Converter)**:線性插值 resample 對電台足够;M1 若遇品質問題再換 rubato。聲道 remap 1↔2 已覆蓋常見情況。
-4. **緩衝策略**:30s 上限 + 丢最舊,實測 buffer 穩定在 5–13s(連線瞬間的 server burst 造成);M1 應在 Ready 後先填到目標水位(如 3s)再開始輸出,降低斷線恢復後的爆音風險。
+3. **轉換器(Converter)**:線性插值 resample 對電台足夠;M1 若遇品質問題再換 rubato。聲道 remap 1↔2 已覆蓋常見情況。
+4. **緩衝策略**:30s 上限 + 丟最舊,實測 buffer 穩定在 5–13s(連線瞬間的 server burst 造成);M1 應在 Ready 後先填到目標水位(如 3s)再開始輸出,降低斷線恢復後的爆音風險。
 5. **global-hotkey 0.11 API 與舊文件不同**:`HotKey` 在 `global_hotkey::hotkey` 模組、鍵碼用 `keyboard_types::{Code, Modifiers}`(非 `VirtualKeyCode`)。M2 寫 hotkeys.rs 時注意。
 6. **rusqlite bundled** 在本機編譯/link 通過(in-memory CRUD 實測),M1 資料層無阻礙。
-7. **rustls 憑證原則**:本次測試電台全部通過;M1 遇無效憑證電台的策略(預設拒绝 + UI 提示 vs 略過警告)需在 UI 規格補一條。
+7. **rustls 憑證原則**:本次測試電台全部通過;M1 遇無效憑證電台的策略(預設拒絕 + UI 提示 vs 略過警告)需在 UI 規格補一條。
 8. **停止時的終止語意**:使用者停止時 decode 端會把「通道關閉導致的 EOF」回報成 `unexpected end of file` decode error(競態,純日誌語意)。M1 產品化時應先檢查 end-slot 的網路端原因再決定終止語意。
 
 ## 8. 重現方式
@@ -96,4 +96,4 @@ cargo run -p spike --release -- --seconds 600 <URL>    # 10 分鐘播放
 cargo build -p spike-gui && ./target/debug/spike-gui   # GUI 依賴驗證
 ```
 
-測試電台與已知陷阱见 `spike/README.md`。
+測試電台與已知陷阱見 `spike/README.md`。

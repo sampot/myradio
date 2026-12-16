@@ -1,6 +1,6 @@
-# 打包與散布(T3.5/T3.6)
+# 打包與散佈(T3.5/T3.6)
 
-三平台打包脚本:`scripts/package-{macos,linux}.sh`、`scripts/package-windows.ps1`。
+三平台打包腳本:`scripts/package-{macos,linux}.sh`、`scripts/package-windows.ps1`。
 Release 由 `.github/workflows/release.yml`(tag `v*` 觸發)自動建置並發布 draft release。
 
 ## macOS
@@ -13,8 +13,8 @@ cargo run --example gen_icons   # 先產生 PNG 資產
 
 ### 簽章與公證
 
-脚本預設 **ad-hoc 簽章**(`codesign --sign -`):本機可用,但散布時
-Gatekeeper 會擋未公證的 app。正式散布需:
+腳本預設 **ad-hoc 簽章**(`codesign --sign -`):本機可用,但散佈時
+Gatekeeper 會擋未公證的 app。正式散佈需:
 
 1. Apple Developer 帳號($99/年)與 "Developer ID Application" 憑證
 2. 環境變數:
@@ -26,7 +26,7 @@ export MACOS_NOTARIZE_TEAM_ID="TEAMID"
 export MACOS_NOTARIZE_PASSWORD="app-specific-password"  # appleid.apple.com 產生
 ```
 
-脚本會自動 `codesign --options runtime` → `notarytool submit --wait` →
+腳本會自動 `codesign --options runtime` → `notarytool submit --wait` →
 `stapler staple`。
 
 ### 無憑證(unassigned)路徑
@@ -41,7 +41,7 @@ export MACOS_NOTARIZE_PASSWORD="app-specific-password"  # appleid.apple.com 產�
 
 - NSIS 3(per-user 安裝,免管理員);腳本:`packaging/windows/installer.nsi`
 - CI(chocolatey 裝 NSIS)或本機:`makensis /DAPP_VERSION=x.y.z packaging/windows/installer.nsi`
-- 未簽章的 .exe 會觸發 SmartScreen「仍要執行」;正式散布需 OV/EV 憑證
+- 未簽章的 .exe 會觸發 SmartScreen「仍要執行」;正式散佈需 OV/EV 憑證
   或Azure Trusted Signing(v0.2 評估)
 
 ## Linux

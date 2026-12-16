@@ -6,8 +6,8 @@ on:
   pull_request:
   workflow_dispatch:
 
-# 同一 ref 的旧 run 不打断新 run;也不让排队中的 job 被后续 push 取消
-# (macOS ARM runner 常排队 >15min,曾被系统自动取消)。
+# 同一 ref 的舊 run 不打斷新 run;也不讓排隊中的 job 被後續 push 取消
+# (macOS ARM runner 常排隊 >15min,曾被系統自動取消)。
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: false

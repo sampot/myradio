@@ -23,7 +23,7 @@ cargo run -p spike -- --probe <URL>
 # 播放 30 秒(MP3 電台)
 cargo run -p spike -- --seconds 30 <URL>
 
-# 某些伺服器 HTTP/2 下回應空白 → 强制 HTTP/1.1
+# 某些伺服器 HTTP/2 下回應空白 → 強制 HTTP/1.1
 cargo run -p spike -- --http1-only --seconds 30 <URL>
 
 # 只解碼不出聲(測吞吐/CPU)
@@ -50,6 +50,6 @@ cargo run -p spike -- --seconds 15 --dump-wav out.wav <URL>
 - [x] MP3 電台播放(symphonia bundle-mp3)— walmradio 320k + KEXP 128k,10 分鐘 0 underrun
 - [x] AAC-ADTS 電台播放(symphonia codec-aac + AdtsReader)— Christmas FM,10 分鐘 0 underrun
 - [x] ICY StreamTitle 解析 — 3/3 電台成功(注意:長度位元組以 16-byte 為單位!)
-- [x] 非 seekable 串流经 ReadOnlySource 可行 — MP3/ADTS 均通過
+- [x] 非 seekable 串流經 ReadOnlySource 可行 — MP3/ADTS 均通過
 - [x] 重連退避狀態機 — DNS 失敗/HTTP 404/串流終止三條路徑實測
 - [x] 資源量測(記憶體/CPU 基準)— RSS ~26–34MB、CPU <1.5%,見 M0-RESULTS §6

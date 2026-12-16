@@ -12,13 +12,13 @@ New-Item -ItemType Directory -Force -Path dist | Out-Null
 Write-Host "==> NSIS installer"
 if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
     choco install nsis -y --no-progress
-    # choco 装完后本 session 的 PATH 不一定更新;显式补上已知位置。
+    # choco 裝完後本 session 的 PATH 不一定更新;顯式補上已知位置。
     $env:Path = "$env:Path;C:\ProgramData\chocolatey\bin;C:\Program Files (x86)\NSIS"
 }
 makensis "/DAPP_VERSION=$version" packaging/windows/installer.nsi
-if ($LASTEXITCODE -ne 0) { throw "makensis 失败 (exit $LASTEXITCODE)" }
+if ($LASTEXITCODE -ne 0) { throw "makensis 失敗 (exit $LASTEXITCODE)" }
 
 $exe = Get-ChildItem dist\*-setup.exe -ErrorAction SilentlyContinue
-if (-not $exe) { throw "找不到 setup.exe — 打包失败" }
+if (-not $exe) { throw "找不到 setup.exe — 打包失敗" }
 Write-Host "==> done:"
 $exe | ForEach-Object { Write-Host "    $($_.FullName)" }

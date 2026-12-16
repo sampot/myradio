@@ -17,7 +17,7 @@
 
 ### 1.2 產品定位
 - 輕量:小體積、低記憶體、低 CPU
-- 無帳號、無遥測、隱私優先
+- 無帳號、無遙測、隱私優先
 - 內建數萬個電台搜尋(Radio Browser 開放目錄)
 - 背景播放:系統匣 + 全域快捷鍵
 - UI 採自繪設計語言(參考 Spotify / ncspot 風格),非 OS 原生控件
@@ -48,7 +48,7 @@
 ### 2.1 MVP(P0)功能範圍
 1. 電台庫管理(手動新增/編輯/刪除、我的最愛、排序)
 2. 播放核心(播放/暫停/停止、音量、緩衝、斷線自動重連)
-3. Radio Browser API 電台搜尋與一鍵入库
+3. Radio Browser API 電台搜尋與一鍵入庫
 4. ICY 中繼資料顯示(現在播放曲目)
 5. 系統匣(圖示、選單、關閉最小化)
 6. 全域快捷鍵
@@ -91,10 +91,10 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 - **驗收**:調整即時生效;重啟後保留。
 
 ### FR-04 串流重連(P0)
-- 連線中斷/串流結束時,以指數退避重試:1s → 2s → 4s → 8s → 16s → 30s(上限),持續重试。
+- 連線中斷/串流結束時,以指數退避重試:1s → 2s → 4s → 8s → 16s → 30s(上限),持續重試。
 - 狀態列顯示「重連中(第 n 次)」。
 - 使用者任何操作(換台/停止)即取消重連。
-- **驗收**:拔除網路再恢復,播放自動繼續;重連期间 UI 不凍結。
+- **驗收**:拔除網路再恢復,播放自動繼續;重連期間 UI 不凍結。
 
 ### FR-05 緩衝與狀態顯示(P0)
 - 目標緩衝 5–10 秒音訊(可設定);緩衝未滿時先不發聲。
@@ -112,10 +112,10 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 - 搜尋面板:關鍵字 + 篩選器(國家、語言、標籤、codec)。
 - 結果欄位:名稱、favicon、標籤(截斷顯示)、codec、bitrate、clickcount。
 - 一鍵入庫;以 `stationuuid` 去重(已入庫則提示)。
-- 播放入库電台時回報 clickcount(`POST /json/url/{stationuuid}`),遵守 API 使用條款。
+- 播放入庫電台時回報 clickcount(`POST /json/url/{stationuuid}`),遵守 API 使用條款。
 - 搜尋 debounce 300ms;單頁 50 筆;分頁載入更多。
 - API 細節見 5.7。
-- **驗收**:可搜到並播放至少 3 個不同國家/类型的電台。
+- **驗收**:可搜到並播放至少 3 個不同國家/類型的電台。
 
 ### FR-08 我的最愛與最近收聽(P0)
 -  starred 切換;分頁:`全部 / 我的最愛 / 最近收聽`。
@@ -135,25 +135,25 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 - **驗收**:三平台 tray 圖示與選單正常;最小化後播放不中斷。
 
 ### FR-10 全域快捷鍵(P0)
-- 預設按鍵(见 6.6;P1 提供自訂 UI):播放/暫停、音量+、音量-、下一台、上一台。
+- 預設按鍵(見 6.6;P1 提供自訂 UI):播放/暫停、音量+、音量-、下一台、上一台。
 - 視窗隱藏時快捷鍵仍有效(背景控制)。
-- 快捷鍵與 OS/其他 apps 冲突時:登记失敗僅 log + 狀態列提示,不崩潰。
+- 快捷鍵與 OS/其他 apps 衝突時:登記失敗僅 log + 狀態列提示,不崩潰。
 - **驗收**:其他 app 在前景時快捷鍵仍可控制播放。
 
 ### FR-11 資料持久化(P0)
-- SQLite(schema 见 5.5):stations、play_history。
-- JSON 設定檔(见 5.6):音量、靜音、主題、語言、視窗大小/位置、關閉行為、最後播放電台。
+- SQLite(schema 見 5.5):stations、play_history。
+- JSON 設定檔(見 5.6):音量、靜音、主題、語言、視窗大小/位置、關閉行為、最後播放電台。
 - **驗收**:重啟後所有狀態還原;資料庫損壞時重建並提示(不崩潰)。
 
 ### FR-12 設定頁(P0 基本 / P1 完整)
-- P0:一般(關閉行為)、播放(緩衝目標秒數)、关于(版本、授權)。
+- P0:一般(關閉行為)、播放(緩衝目標秒數)、關於(版本、授權)。
 - P1:快捷鍵自訂、語言、主題手動切換、開機啟動。
 - **驗收**:設定立即生效並持久化。
 
 ### FR-13 錯誤處理(P0)
 - 錯誤分類:DNS 失敗、連線被拒、逾時、SSL 錯誤、不支援的格式、HTTP 非 200。
 - 處理:狀態列顯示人類可讀錯誤 + 日誌記錄(含 URL 與原因);提供「重試」動作。
-- 不支援格式:明確提示「此電台格式暫不支援(见文件)」,不無限重試。
+- 不支援格式:明確提示「此電台格式暫不支援(見文件)」,不無限重試。
 - **驗收**:每類錯誤都有對應提示且 app 不崩潰。
 
 ---
@@ -176,7 +176,7 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 
 ### NFR-03 平台與格式相容性
 - 必支援:MP3(MPEG-1/2 Layer III)、AAC-LC(ADTS 與 MP4 容器)。
-- 附加支援:FLAC、WAV、Vorbis(非廣播主流,有则支援)。
+- 附加支援:FLAC、WAV、Vorbis(非廣播主流,有則支援)。
 - 完整矩陣見第 7 節(M0 實測後修訂)。
 
 ### NFR-04 打包與發布
@@ -187,12 +187,12 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 | Linux | AppImage + `.deb` | |
 
 ### NFR-05 可維護性
-- 模組化:ui / audio / library / search / 系統整合 分層(见 5.3)。
+- 模組化:ui / audio / library / search / 系統整合 分層(見 5.3)。
 - 結構化日誌:`tracing`,輸出至終端機 + 滾動日誌檔(設於使用者資料目錄)。
 - 單元測試涵蓋:library CRUD、Radio Browser 解析、ICY metadata 解析、重連退避狀態機。
 
 ### NFR-06 隱私
-- 無遥測、無當機回報(除非使用者主動)。
+- 無遙測、無當機回報(除非使用者主動)。
 - 網路請求僅限:(1) 使用者選擇的電台串流;(2) Radio Browser API;(3) favicon/Logo 圖片下載(可離線快取)。
 - Radio Browser 請求帶識別 User-Agent(如 `MyRadio/0.1 (personal desktop player; +https://...)`)。
 
@@ -202,7 +202,7 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 
 ### 5.1 技術棧
 
-| 層 | 选型 | 備註 |
+| 層 | 選型 | 備註 |
 |---|---|---|
 | UI 框架 | **egui / eframe** | 立即模式;wgpu 渲染 |
 | UI 擴充 | egui_extras | 圖片載入(favicon/Logo) |
@@ -273,7 +273,7 @@ CREATE TABLE stations (
     url_resolved  TEXT,                     -- RB 提供之解析後 URL
     homepage      TEXT,
     favicon       TEXT,
-    tags          TEXT,                     -- 逗号分隔原始字串
+    tags          TEXT,                     -- 逗號分隔原始字串
     country       TEXT,
     countrycode   TEXT,
     language      TEXT,
@@ -322,16 +322,16 @@ CREATE INDEX idx_history_started ON play_history(started_at);
 | 用途 | 端點 |
 |---|---|
 | 搜尋電台 | `GET /json/stations/search?name=&country=&language=&tag=&codec=&limit=50&offset=&hidebroken=true&order=clickcount&reverse=true` |
-| 篩選选项(國家/語言清單) | `GET /json/stations/countries`、`/json/stations/languages`(實作時確認路徑) |
-| clickcount 回報 | `POST /json/url/{stationuuid}`(播放入库電台時) |
+| 篩選選項(國家/語言清單) | `GET /json/stations/countries`、`/json/stations/languages`(實作時確認路徑) |
+| clickcount 回報 | `POST /json/url/{stationuuid}`(播放入庫電台時) |
 
 - **回應欄位映射**(實測樣本已確認):
 
-| API 欄位 | 入库欄位 |
+| API 欄位 | 入庫欄位 |
 |---|---|
 | `stationuuid` | `rb_uuid` |
 | `name` / `url_resolved` / `homepage` / `favicon` | 同名字段 |
-| `tags`(逗号字串) | `tags` |
+| `tags`(逗號字串) | `tags` |
 | `country` / `countrycode` / `language` | 同名字段 |
 | `codec` / `bitrate` | `codec` / `bitrate` |
 | `hls`(0/1) | `is_hls` |
@@ -341,7 +341,7 @@ CREATE INDEX idx_history_started ON play_history(started_at);
 
 ### 5.8 音訊管線細節(ICY 流程)
 
-1. `GET <stream url>`,请求標頭含 `Icy-MetaData: 1` 與識別 User-Agent。
+1. `GET <stream url>`,請求標頭含 `Icy-MetaData: 1` 與識別 User-Agent。
 2. 讀回應標頭:`ICY-Meta-Interval: N`(有則代表每 N  bytes 音訊後交錯一段 metadata)。
 3. 剝離器(spliter):
    - 累計 N bytes 音訊 → 讀 1 byte 長度前綴 L → 讀 L bytes metadata 文字(`'StreamTitle=...;')→ 解析 `StreamTitle` → 發 `Event::Metadata`。
@@ -376,12 +376,12 @@ CREATE INDEX idx_history_started ON play_history(started_at);
 
 ### 6.2 互動
 - 清單:單擊選取、雙擊播放;右鍵選單(播放/我的最愛/編輯/複製 URL/刪除)。
-- 搜尋:輸入框 debounce 300ms;結果列带「RB」來源badge;入庫後自動切回「全部」並高亮新項目。
+- 搜尋:輸入框 debounce 300ms;結果列帶「RB」來源badge;入庫後自動切回「全部」並高亮新項目。
 - 播放列:圖示按鈕(大點擊區域)、音量滑桿、狀態指示。
 
 ### 6.3 電台編輯器(dialog)
 - 欄位:名稱*、URL*、首頁、Logo URL、標籤、國家、語言(自動從 RB 帶入者可唯讀顯示)。
-- 驗證:名称与 URL 必填;URL 格式檢查;重复提示。
+- 驗證:名稱與 URL 必填;URL 格式檢查;重複提示。
 
 ### 6.4 狀態指示(五態)
 
@@ -394,7 +394,7 @@ CREATE INDEX idx_history_started ON play_history(started_at);
 | 錯誤 | ⚠ | <錯誤摘要> + [重試] | 紅 |
 
 ### 6.5 系統匣選單
-见 FR-09。
+見 FR-09。
 
 ### 6.6 全域快捷鍵(預設,P1 可自訂)
 
@@ -436,7 +436,7 @@ CREATE INDEX idx_history_started ON play_history(started_at);
 2. **部分伺服器 HTTP/2 下回應空白**(walmradio:curl/reqwest 預設 h2 → empty reply):M1 需要 h2 失敗自動降級 HTTP/1.1 重試(spike 以 `--http1-only` 手動通過)。
 3. **metadata 標題可能含未跳脫的單引號**(如 `The Day Isn't Long Enough`):解析器以「引號後緊隨 `;` 或結尾」為閉合條件,不可天真掃描。
 4. **非 seekable 串流可行**:symphonia `ReadOnlySource` + `MediaSourceStream`(64KB ring buffer)對 MP3 與 ADTS 均正常 probe/解碼。
-5. **TLS**:rustls 對測試電台(含自簽憑證鏈之外之主流憑證)通過;遇到憑證無效電台的降級行為留待 M1 決定(預設拒绝、UI 提示)。
+5. **TLS**:rustls 對測試電台(含自簽憑證鏈之外之主流憑證)通過;遇到憑證無效電台的降級行為留待 M1 決定(預設拒絕、UI 提示)。
 
 ---
 
@@ -451,7 +451,7 @@ CREATE INDEX idx_history_started ON play_history(started_at);
 | R5 | egui/wgpu 記憶體或 Linux 相容性 | 低 | M0 實測;必要時降 egui 預設 glow 渲染 |
 | R6 | Radio Browser API 異動/限流 | 低 | 鏡像容錯 + 解析層隔離 |
 | R7 | 範圍蔓延(podcast/錄音誘惑) | 中 | 嚴格照本規格;新需求進 v0.2 池 |
-| A1 | 假設:单人开发、本機已有 Rust toolchain | — | 環境需求見 PLAN.md §8 |
+| A1 | 假設:單人開發、本機已有 Rust toolchain | — | 環境需求見 PLAN.md §8 |
 
 ---
 

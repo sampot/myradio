@@ -1,11 +1,11 @@
 # 自動更新方案調研(T3.10)
 
-結論:**v0.1.0 不做自動更新,延期至 v0.2**。以下为評估紀錄。
+結論:**v0.1.0 不做自動更新,延期至 v0.2**。以下為評估紀錄。
 
 ## 需求
 
 - 純 Rust、無 Tauri/Electron 生態可供直接取用(其 updater 綁 Tauri 框架)。
-- 三平台:macOS(.app 内嵌)、Windows(per-user exe)、Linux(AppImage/deb)。
+- 三平台:macOS(.app 內嵌)、Windows(per-user exe)、Linux(AppImage/deb)。
 
 ## 選項評估
 
@@ -15,7 +15,7 @@
 - 成本:中。只有單平台收益。
 
 ### B. self-update 自製(三平台)
-- 做法:檢查 GitHub Releases API → 下載 artifact → 校验 sha256 →
+- 做法:檢查 GitHub Releases API → 下載 artifact → 校驗 sha256 →
   替換(executable 自我替換 in Windows 需透過 helper/重啟;macOS _replace
   running .app 需先退出;Linux 取決於 package manager)。
 - 限制:平台差異大、邊角多(正則執行中替換、權限、Gatekeeper 重評)。
@@ -31,17 +31,17 @@
 ### D. 交給套件管理器
 - macOS:Homebrew cask(`auto_updates true` 時 brew 會自動upgrade)。
 - Linux:Flathub/Snap 自帶更新。Windows:winget 目前無自動更新。
-- 成本:低(公開發表公式),但覆蓋率取決於使用者怎么裝。
+- 成本:低(公開發表公式),但覆蓋率取決於使用者怎麼裝。
 
 ## 決定
 
-1. **v0.1.0**:無自動更新;README 指引至 Releases 頁手动更新。
+1. **v0.1.0**:無自動更新;README 指引至 Releases 頁手動更新。
 2. **v0.2**:做 **C(lite 提示)+ D(Homebrew cask)**;
    若市場反應需要 truly silent update,再評估 A(僅 mac)或
    B(全平台,預設 opt-in)。
 
-## 附注
+## 附註
 
-- 无论哪个方案,更新下载必须走 HTTPS + 校验(RSSI/Builds JSON 的
+- 無論哪個方案,更新下載必須走 HTTPS + 校驗(RSSI/Builds JSON 的
   EdDSA 或 release artifact 的 sha256),避免 downgrade/MitM。
 - GitHub API rate limit(未認證 60 req/h/機器)對「每日一次」檢查無壓力。

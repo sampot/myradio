@@ -5,7 +5,7 @@
 | 文件版本 | v0.1 |
 | 日期 | 2026-12-16 |
 | 依據 | `SPEC.md` v0.1 |
-| 開發模式 | 单人开发 |
+| 開發模式 | 單人開發 |
 | 進度追蹤 | 完成項將 `[ ]` 勾為 `[x]`;偏離 >150% 工時需更新本文件 |
 
 ---
@@ -24,11 +24,11 @@
 | **M1** | MVP 核心:資料層 + 音訊引擎產品化 + 主視窗 | 4–6 天 | 見 §4.5 |
 | **M2** | 整合:搜尋 + 中繼資料 UI + 系統匣 + 快捷鍵 | 3–5 天 | 見 §5.4 |
 | **M3** | 打磨與發布:設定頁、主題、打包、CI | 3–4 天 | 見 §6.4 |
-| **v0.2** | P1 功能池(睡眠計時器、ffmpeg fallback、錄音、i18n…) | 另估 | 见 SPEC §2.3 |
+| **v0.2** | P1 功能池(睡眠計時器、ffmpeg fallback、錄音、i18n…) | 另估 | 見 SPEC §2.3 |
 
 **MVP 總計:約 11–17 個工作天。** 時程視個人投入時間而定(全職 ≈ 2.5–3.5 週;每日 2 小時 ≈ 1.5–2.5 個月)。
 
-依赖鏈:M0 → M1 → M2 → M3,嚴格順序(M1 的音訊引擎直接由 M0 原型產品化)。
+依賴鏈:M0 → M1 → M2 → M3,嚴格順序(M1 的音訊引擎直接由 M0 原型產品化)。
 
 ---
 
@@ -38,7 +38,7 @@
 
 ### 3.1 任務
 
-- [x] **T0.1 專案脚手架**:`cargo init`;引入 eframe + 依賴;確認本機(macOS)build/run 通過
+- [x] **T0.1 專案腳手架**:`cargo init`;引入 eframe + 依賴;確認本機(macOS)build/run 通過
 - [x] **T0.2 依賴編譯驗證**:以下 crates 全部編譯通過並寫最小測試
   - `symphonia`(features:`mp3` `aac` `isomp4` `flac` `vorbis` `ogg` `wav`)
   - `cpal`、`reqwest`(rustls-tls)、`tray-icon`、`global-hotkey`、`rusqlite`(bundled)
@@ -60,7 +60,7 @@
 - MP3 與 AAC 電台各一穩定播放 ≥ 10 分鐘(或已確認 ffmpeg fallback 為必要且範圍明確)
 - ICY metadata 至少一個電台成功解析(或確認普遍不可行、降級方案定稿)
 - 重連原型可用;T0.7 數據記錄完成
-- **决策點**:若 AAC 完全不可行 → M1 排入 ffmpeg fallback(工時 +2 天),SPEC §7 修訂
+- **決策點**:若 AAC 完全不可行 → M1 排入 ffmpeg fallback(工時 +2 天),SPEC §7 修訂
 
 ---
 
@@ -71,7 +71,7 @@
 **骨架與基建**
 - [x] T1.1 模組目錄落地:`src/{app.rs, ui/, audio/{stream,decode,buffer,output,reconnect}.rs, library/, search/, config.rs, tray.rs, hotkeys.rs}`
 - [x] T1.2 日誌基建:tracing + 滾動日誌檔(使用者資料目錄)
-- [x] T1.3 CI 骨架:GitHub Actions 三平台 `cargo build` + `cargo test`(M1 起绿)
+- [x] T1.3 CI 骨架:GitHub Actions 三平台 `cargo build` + `cargo test`(M1 起綠)
 
 **資料層**
 - [x] T1.4 SQLite migration 框架 + schema v1(SPEC §5.5)
@@ -81,18 +81,18 @@
 
 **音訊引擎(M0 原型產品化)**
 - [x] T1.8 Command/Event 協議定義(`Command::{Play, Pause, Resume, Stop, Next, Prev, SetVolume, Mute, Retry}` / `Event::{State, Metadata, Volume, Error}`)
-- [x] T1.9 音訊執行緒完整生命週期:播放→暫停(斷線丢緩衝)→繼續→換台→停止;無殘留聲音
-- [x] T1.10 重連狀態機产品化(FR-04:退避序列、狀態事件、可取消)
+- [x] T1.9 音訊執行緒完整生命週期:播放→暫停(斷線丟緩衝)→繼續→換台→停止;無殘留聲音
+- [x] T1.10 重連狀態機產品化(FR-04:退避序列、狀態事件、可取消)
 - [x] T1.11 有界 buffer + 背壓 + 高/低水位狀態(FR-05)
 - [x] T1.12 音量增益 + 靜音 + 持久化(FR-03)
 - [x] T1.13 錯誤分類(FR-13)與逾時(NFR-02)
-- [x] T1.14 整合測試:對真實電台播放 5 分鐘腳本(可選,手动 checklist 亦可)
+- [x] T1.14 整合測試:對真實電台播放 5 分鐘腳本(可選,手動 checklist 亦可)
 
 **UI 骨架**
 - [x] T1.15 主視窗版面(SPEC §6.1):清單 + 播放列 + 選單列(File/View/Help 基本項)
 - [x] T1.16 電台清單:讀 DB、★ favorite、playing 高亮、雙擊播放、右鍵選單(播放/favorite/刪除)
 - [x] T1.17 播放列:⏮ ⏯ ⏭、音量滑桿、狀態五態指示(SPEC §6.4)
-- [x] T1.18 新增/編輯電台 dialog(验证:F13 格式與重複)
+- [x] T1.18 新增/編輯電台 dialog(驗證:F13 格式與重複)
 - [x] T1.19 分頁:全部 / 我的最愛 / 最近收聽(FR-08;最近收聽由 history 推導)
 - [x] T1.20 視窗狀態持久化(大小/位置)、關閉行為(tray/quit 預設 tray,設定項先留;關閉即退出,tray 於 M2 接管)
 
@@ -111,8 +111,8 @@
 
 **Radio Browser 搜尋**
 - [x] T2.1 `search/` client:鏡像清單 + 容錯降級、User-Agent、搜尋/篩選(國家/語言/標籤/codec)、分頁
-- [x] T2.2 clickcount 回報(播放入库電台時,失敗僅 log 不阻斷)
-- [x] T2.3 解析單元測試(mock 真實 JSON 樣本,含 2026-12-16 实测格式)
+- [x] T2.2 clickcount 回報(播放入庫電台時,失敗僅 log 不阻斷)
+- [x] T2.3 解析單元測試(mock 真實 JSON 樣本,含 2026-12-16 實測格式)
 - [x] T2.4 搜尋面板 UI:debounce 300ms、結果列(favicon/tags/codec/bitrate/clickcount)、「入庫」按鈕、stationuuid 去重提示、HLS 電台標註「暫不支援」
 - [x] T2.5 入庫後跳轉「全部」分頁並高亮
 
@@ -125,12 +125,12 @@
 - [x] T2.9 關閉行為接線(tray/quit 設定項生效)
 
 **全域快捷鍵**
-- [x] T2.10 `hotkeys.rs`:預設按鍵注册(SPEC §6.6)、失败僅提示不崩潰
+- [x] T2.10 `hotkeys.rs`:預設按鍵註冊(SPEC §6.6)、失敗僅提示不崩潰
 - [x] T2.11 背景控制驗證:視窗隱藏時播放/暫停/換台/音量可用
 
 ### 5.2 出口條件(M2 驗收)
-- 搜尋→入庫→播放全流程顺畅;去重與 HLS 標註正確
-- ICY 電台显示曲目;marquee 正常
+- 搜尋→入庫→播放全流程順暢;去重與 HLS 標註正確
+- ICY 電台顯示曲目;marquee 正常
 - 三平台 tray 與快捷鍵可用(至少 macOS 全驗)
 - SPEC FR-06/07/09/10 達成
 
@@ -142,19 +142,19 @@
 
 - [x] T3.1 設定頁(FR-12 P0 項):關閉行為、緩衝目標、關於(版本/授權)
 - [x] T3.2 主題:跟隨系統深/淺切換正確、對比度檢查
-- [x] T3.3 錯誤 UX 收尾:狀態列 + 重試按鈕;所有錯誤路径手動走查
+- [x] T3.3 錯誤 UX 收尾:狀態列 + 重試按鈕;所有錯誤路徑手動走查
 - [x] T3.4 圖示設計:app icon + tray icon(三尺寸);Windows .ico / macOS .icns / Linux png
-- [x] T3.5 macOS 打包:`.dmg`;signing + notarization 脚本(notarytool);unassigned 路徑文件化
+- [x] T3.5 macOS 打包:`.dmg`;signing + notarization 腳本(notarytool);unassigned 路徑文件化
 - [x] T3.6 Windows 打包:NSIS 安裝程式;Linux:AppImage + `.deb`
 - [x] T3.7 GitHub Actions release workflow:tag 觸發三平台 build → artifacts → draft release
 - [x] T3.8 README:截圖、安裝、 build from source、已知限制(HLS/Opus)
 - [x] T3.9 1 小時連續播放 stability 測試(SPEC §9);記憶體/CPU 對照 NFR-01
-- [x] T3.10 (選用)自動更新方案调研——Rust 無 Tauri updater,評估自簡陋方案或延期至 v0.2
+- [x] T3.10 (選用)自動更新方案調研——Rust 無 Tauri updater,評估自簡陋方案或延期至 v0.2
 
 ### 6.2 出口條件(M3 驗收)
 - SPEC §9 DoD 全部勾選
 - 三平台安裝包可安裝、冒煙測試通過
-- v0.1.0 tag + GitHub Release 发布(或本機 artifacts)
+- v0.1.0 tag + GitHub Release 發佈(或本機 artifacts)
 
 ---
 
@@ -180,7 +180,7 @@
 - Windows:MSVC Build Tools
 - Linux:ALSA/PipeWire 開發標頭檔(僅本機 dev;cross-compile 用 CI)
 
-### 8.2 依賴清单(Cargo.toml 草稿;版本以 `cargo add` 實際最新為準)
+### 8.2 依賴清單(Cargo.toml 草稿;版本以 `cargo add` 實際最新為準)
 
 ```toml
 [dependencies]
@@ -212,13 +212,13 @@ crossbeam-channel = "…"   # 或 std::sync::mpsc
 | ID | 風險 | 機率 | 影響 | 緩解 | 狀態 |
 |---|---|---|---|---|---|
 | R1 | AAC-ADTS 與 symphonia 不相容 | 中 | 高 | M0 T0.4 立即驗證;ffmpeg fallback 備援(+2 天) | 待 M0 |
-| R2 | HE-AAC 不支援比率高于預期 | 中 | 中 | M0 抽測商業電台;UI 標註 + v0.2 | 待 M0 |
-| R3 | HLS 電台 MVP 不可播 | 高 | 中 | 产品决策已定:標註不支持;v0.2 ffmpeg | 已接受 |
+| R2 | HE-AAC 不支援比率高於預期 | 中 | 中 | M0 抽測商業電台;UI 標註 + v0.2 | 待 M0 |
+| R3 | HLS 電台 MVP 不可播 | 高 | 中 | 產品決策已定:標註不支持;v0.2 ffmpeg | 已接受 |
 | R4 | macOS 簽章/公證卡關 | 中 | 低 | 先 unassigned 個人使用;M3 補流程 | 待 M3 |
 | R5 | egui/wgpu 效能或 Linux 問題 | 低 | 中 | M0 T0.7 量測;必要時切 glow 渲染後端 | 待 M0 |
-| R6 | Radio Browser API 異動/限流 | 低 | 中 | 鏡像容錯;解析層隔離;mock 測試 | 缓解中 |
-| R7 | 範圍蔓延 | 中 | 中 | 新需求一律進 v0.2 池;照本計畫執行 | 持续 |
-| R8 | 单人开发工時估計失準 | 中 | 低 | 里程碑粒度小;每週覆盤更新預估 | 持续 |
+| R6 | Radio Browser API 異動/限流 | 低 | 中 | 鏡像容錯;解析層隔離;mock 測試 | 緩解中 |
+| R7 | 範圍蔓延 | 中 | 中 | 新需求一律進 v0.2 池;照本計畫執行 | 持續 |
+| R8 | 單人開發工時估計失準 | 中 | 低 | 里程碑粒度小;每週覆盤更新預估 | 持續 |
 
 ---
 
@@ -228,12 +228,12 @@ crossbeam-channel = "…"   # 或 std::sync::mpsc
 2. `git tag v0.1.0` → push
 3. CI 三平台 build(test + bundle)→ 上傳 artifacts
 4. macOS:codesign → `xcrun notarytool submit` → staple
-5. GitHub Release(draft → 检查 → publish)
-6. 冒煙測試清单:安裝、播放 MP3/AAC 各一、tray、快捷鍵、重啟持久化
+5. GitHub Release(draft → 檢查 → publish)
+6. 冒煙測試清單:安裝、播放 MP3/AAC 各一、tray、快捷鍵、重啟持久化
 
 ---
 
-## 11. 進度追蹤约定
+## 11. 進度追蹤約定
 
 - 本文件為唯一進度來源:任務完成即勾 `[x]`,日期留於 commit message
 - M0 結論寫入 `docs/M0-RESULTS.md`,並回填 `SPEC.md` §7 格式矩陣

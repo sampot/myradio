@@ -9,7 +9,7 @@
 #   export MACOS_NOTARIZE_APPLE_ID="you@example.com"   # + app 專用密碼:
 #   export MACOS_NOTARIZE_TEAM_ID="ABCDE12345"
 #   export MACOS_NOTARIZE_PASSWORD="xxxx-xxxx-xxxx-xxxx"
-# 未設定時採 ad-hoc 簽章(本機可用,散布會被 Gatekeeper 擋 — 見
+# 未設定時採 ad-hoc 簽章(本機可用,散佈會被 Gatekeeper 擋 — 見
 # docs/packaging.md 的 unassigned 路徑說明)。
 set -euo pipefail
 cd "$(dirname "$0")/.."
