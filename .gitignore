@@ -1,6 +1,11 @@
 # Build artifacts
 /target
 
+# Packaging output
+/dist
+/spike/target
+/spike-gui/target
+
 # Audio dumps from spike testing
 *.wav
 

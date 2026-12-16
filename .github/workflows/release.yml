@@ -1,0 +1,82 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            script: ./scripts/package-macos.sh
+            artifact: MyRadio-*.dmg
+          - os: ubuntu-latest
+            script: ./scripts/package-linux.sh
+            artifact: myradio_*.deb
+          - os: windows-latest
+            script: powershell -File scripts/package-windows.ps1
+            artifact: MyRadio-*-setup.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev pkg-config \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libglx-dev libgl1-mesa-dev libudev-dev \
+            libgtk-3-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Generate icon assets
+        run: cargo run --example gen_icons
+
+      - name: macOS iconset
+        if: matrix.os == 'macos-latest'
+        run: ./scripts/make-iconset.sh
+
+      - name: Package
+        shell: bash
+        run: ${{ matrix.script }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: myradio-${{ matrix.os }}
+          path: ${{ matrix.artifact }}
+
+  release:
+    name: GitHub Release (draft)
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: myradio-*
+          merge-multiple: true
+          path: dist
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" dist/* \
+            --draft --title "MyRadio $TAG" \
+            --notes "自動建置:macOS .dmg / Linux .deb+AppImage / Windows 安裝程式。
+          未簽章/未公證的建置 — 安裝方式見 docs/packaging.md。"

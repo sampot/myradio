@@ -818,4 +818,86 @@ mod tests {
         stop.store(true, Relaxed);
         let _ = handle.join();
     }
+
+    /// Long-run stability soak (SPEC §9 / NFR-02, T3.9): continuous playback
+    /// with periodic health checks. Duration via `MYRADIO_SOAK_SECS`
+    /// (default 3600 = 1 h). Run with:
+    /// `MYRADIO_SOAK_SECS=3600 cargo test -p myradio soak -- --ignored --nocapture`
+    ///
+    /// Pass criteria: no panic (the test process itself would die), the
+    /// engine never lands in a non-retryable Error, and after any transient
+    /// failure it returns to Playing. Brief reconnect blips are tolerated
+    /// (network reality) but counted and reported.
+    #[test]
+    #[ignore = "long-running; needs network + audio device"]
+    fn soak_continuous_playback() {
+        let secs: u64 = std::env::var("MYRADIO_SOAK_SECS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(3600);
+
+        let (cmd_tx, cmd_rx) = bounded::<Command>(64);
+        let (event_tx, event_rx) = bounded::<Event>(256);
+        let stop = Arc::new(AtomicBool::new(false));
+        let gain = Arc::new(AtomicU32::new(0.5f32.to_bits()));
+        let events = collector(event_rx);
+        let stop_for_thread = stop.clone();
+        let handle = thread::spawn(move || {
+            let mut st = EngineState::new(cmd_rx, event_tx, stop_for_thread, gain, 8);
+            st.run_loop();
+        });
+
+        cmd_tx
+            .send(Command::Play(station(
+                1,
+                "KEXP",
+                "https://kexp-mp3-128.streamguys1.com/kexp128.mp3",
+            )))
+            .unwrap();
+
+        assert!(
+            wait_for(&events, |e| matches!(e, Event::State(PlayerState::Playing)), Duration::from_secs(30)),
+            "never reached Playing within 30 s"
+        );
+
+        let start = Instant::now();
+        let mut checks = 0u32;
+        while start.elapsed() < Duration::from_secs(secs) {
+            thread::sleep(Duration::from_secs(5));
+            checks += 1;
+            let snap = events.lock().unwrap();
+            if let Some(ev) = snap.iter().rev().find(|e| matches!(e, Event::State(_))) {
+                match ev {
+                    Event::State(PlayerState::Error { message, retryable: false }) => {
+                        panic!("non-retryable error after {} s: {message}", start.elapsed().as_secs());
+                    }
+                    Event::State(_) => {} // Playing/Buffering/Reconnecting/Paused all fine
+                    _ => {}
+                }
+            }
+        }
+        // Report health stats (visible with --nocapture). Scope the guard:
+        // wait_for below locks the same mutex (not reentrant!).
+        {
+            let evs = events.lock().unwrap();
+            let playing = evs.iter().filter(|e| matches!(e, Event::State(PlayerState::Playing))).count();
+            let reconnects =
+                evs.iter().filter(|e| matches!(e, Event::State(PlayerState::Reconnecting { .. }))).count();
+            println!(
+                "soak done: {} s, {checks} checks, {playing} Playing transitions, {reconnects} reconnect blips, {} events total",
+                secs,
+                evs.len()
+            );
+        }
+
+        // Final state must be Playing (the engine auto-recovers from blips).
+        assert!(
+            wait_for(&events, |e| matches!(e, Event::State(PlayerState::Playing)), Duration::from_secs(60)),
+            "did not return to Playing at the end"
+        );
+
+        cmd_tx.send(Command::Stop).unwrap();
+        stop.store(true, Relaxed);
+        let _ = handle.join();
+    }
 }
