@@ -1,0 +1,11 @@
+# Build artifacts
+/target
+
+# Audio dumps from spike testing
+*.wav
+
+# macOS
+.DS_Store
+
+# Editor
+*.swp
