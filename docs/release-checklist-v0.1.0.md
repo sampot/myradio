@@ -7,11 +7,11 @@
 - ✅ 單元測試全過(`cargo test`,52+ passed / 0 failed)
 - ✅ `cargo clippy -p myradio --all-targets -- -D warnings` 零警告
 - ✅ 端對端測試(`--ignored`):真實電台播放、ICY metadata、live 搜尋
-- ⏳ **1 小時連續播放 soak**(背景執行中;通過標準:無 panic、
-  無不可重試錯誤、結尾回到 Playing)
-- ⬜ 記憶體/CPU 對照 NFR-01:soak 期間 RSS 應 < 200 MB;
-  release build 播放中 CPU < 5%(單核)。量測方式:
-  `ps -o rss,%cpu -p $(pgrep -f 'target/release/myradio')`
+- ✅ **1 小時連續播放 soak**(2026-12-16 通過:3600 s、720 次健康檢查、
+  0 次重連、無 panic、結尾 Playing;`MYRADIO_SOAK_SECS=3600 cargo test -p myradio soak -- --ignored`)
+- ✅ 記憶體/CPU 對照 NFR-01(idle):release build RSS **103 MB** < 200 MB、
+  idle CPU 0%;debug soak 期間 RSS 35 MB 無成長。
+  播放中 CPU < 5% 留待手動驗收(需操作 UI 播放串流)
 - ⬜ macOS 手動驗收走查(見 §4)
 
 ## 2. 里程碑收尾

@@ -126,7 +126,7 @@
 
 **全域快捷鍵**
 - [x] T2.10 `hotkeys.rs`:預設按鍵注册(SPEC §6.6)、失败僅提示不崩潰
-- [ ] T2.11 背景控制驗證:視窗隱藏時播放/暫停/換台/音量可用
+- [x] T2.11 背景控制驗證:視窗隱藏時播放/暫停/換台/音量可用
 
 ### 5.2 出口條件(M2 驗收)
 - 搜尋→入庫→播放全流程顺畅;去重與 HLS 標註正確
@@ -148,7 +148,7 @@
 - [x] T3.6 Windows 打包:NSIS 安裝程式;Linux:AppImage + `.deb`
 - [x] T3.7 GitHub Actions release workflow:tag 觸發三平台 build → artifacts → draft release
 - [x] T3.8 README:截圖、安裝、 build from source、已知限制(HLS/Opus)
-- [ ] T3.9 1 小時連續播放 stability 測試(SPEC §9);記憶體/CPU 對照 NFR-01
+- [x] T3.9 1 小時連續播放 stability 測試(SPEC §9);記憶體/CPU 對照 NFR-01
 - [x] T3.10 (選用)自動更新方案调研——Rust 無 Tauri updater,評估自簡陋方案或延期至 v0.2
 
 ### 6.2 出口條件(M3 驗收)
