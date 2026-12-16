@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# 同一 ref 的旧 run 不打断新 run;也不让排队中的 job 被后续 push 取消
+# (macOS ARM runner 常排队 >15min,曾被系统自动取消)。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
