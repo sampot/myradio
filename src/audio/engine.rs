@@ -709,4 +709,55 @@ mod tests {
         b.reset();
         assert_eq!(b.next_delay_secs(), 1);
     }
+
+    /// T1.14: end-to-end playback against a real station (network required).
+    ///
+    /// Run with: `cargo test -p myradio -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs network + audio device"]
+    fn real_station_playback() {
+        let (cmd_tx, cmd_rx) = bounded::<Command>(64);
+        let (event_tx, event_rx) = bounded::<Event>(256);
+        let stop = Arc::new(AtomicBool::new(false));
+        let gain = Arc::new(AtomicU32::new(1.0f32.to_bits()));
+        let events = collector(event_rx);
+        let stop_for_thread = stop.clone();
+        let handle = thread::spawn(move || {
+            let mut st = EngineState::new(cmd_rx, event_tx, stop_for_thread, gain, 8);
+            st.run_loop();
+        });
+
+        // MP3 320k — the M0-validated station (requires the h2→h1.1 path).
+        cmd_tx
+            .send(Command::Play(StationRef::new(
+                1,
+                "WalmRadio Classic",
+                "https://icecast.walmradio.com:8443/classic",
+            )))
+            .unwrap();
+
+        let played = wait_for(&events, |e| matches!(e, Event::PlaybackStarted { .. }), Duration::from_secs(20));
+        assert!(played, "PlaybackStarted never arrived: {:?}", events.lock().unwrap());
+
+        // Let it play, then confirm it stays in Playing (buffer healthy).
+        thread::sleep(Duration::from_secs(8));
+        let evs = events.lock().unwrap();
+        let recent_playing = evs
+            .iter()
+            .rev()
+            .find(|e| matches!(e, Event::State(_)))
+            .map(|e| matches!(e, Event::State(PlayerState::Playing)))
+            .unwrap_or(false);
+        assert!(recent_playing, "expected steady Playing, got {:?}", evs);
+        drop(evs);
+
+        cmd_tx.send(Command::Stop).unwrap();
+        let ok = wait_for(&events, |e| matches!(e, Event::State(PlayerState::Stopped)), Duration::from_secs(5));
+        assert!(ok, "expected Stopped, got {:?}", events.lock().unwrap());
+        let stopped_event = events.lock().unwrap().iter().any(|e| matches!(e, Event::PlaybackStopped { .. }));
+        assert!(stopped_event, "expected PlaybackStopped (history close)");
+
+        stop.store(true, Relaxed);
+        let _ = handle.join();
+    }
 }

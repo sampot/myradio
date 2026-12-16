@@ -1,39 +1,59 @@
 //! UI state machine (SPEC §5.3): owns app state, applies engine [`Event`]s,
-//! dispatches [`Command`]s, and draws the window.
-//!
-//! M1 initial version: station list + player bar + state indicator.
-//! Phase-4 additions (tabs, editor dialog, context menu, drag reorder, menu
-//! bar, window persistence) build on this skeleton.
+//! dispatches [`Command`]s, and hosts the pure views in [`crate::ui`].
 
 use eframe::App;
-use egui::{Color32, RichText, Ui};
+use egui::Ui;
 
 use crate::audio::{AudioEngine, Command, Event, PlayerState, StationRef};
 use crate::config::Config;
-use crate::library::{Station, StationRepo};
+use crate::library::{NewStation, Station, StationRepo};
+
+/// Library tabs (FR-08 / T1.19).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    #[default]
+    All,
+    Favorites,
+    Recent,
+}
+
+/// Add/edit station dialog state (T1.18).
+#[derive(Debug, Default)]
+pub struct EditorState {
+    pub open: bool,
+    /// None = adding a new station; Some(id) = editing.
+    pub editing: Option<i64>,
+    pub name: String,
+    pub url: String,
+    pub error: Option<String>,
+}
 
 pub struct MyRadioApp {
-    repo: StationRepo,
-    repo_warning: Option<String>,
-    cfg: Config,
-    engine: AudioEngine,
+    pub repo: StationRepo,
+    pub repo_warning: Option<String>,
+    pub cfg: Config,
+    pub engine: AudioEngine,
 
     // --- state mirrored from engine events ---
-    state: PlayerState,
-    now_playing: Option<StationRef>,
-    metadata: Option<String>,
+    pub state: PlayerState,
+    pub now_playing: Option<StationRef>,
+    pub metadata: Option<String>,
 
     // --- library view ---
-    stations: Vec<Station>,
-    selected: Option<i64>,
+    pub stations: Vec<Station>,
+    pub selected: Option<i64>,
+    pub tab: Tab,
+    pub editor: EditorState,
+    /// Station id whose context menu is open (right-click).
+    pub context_menu: Option<i64>,
 
     // --- history bookkeeping (FR-02) ---
     /// (station_id, history_row_id) of the currently open play_history row.
     open_history: Option<(i64, i64)>,
 
     // --- volume (FR-03; persisted via config) ---
-    volume: u8,
-    muted: bool,
+    pub volume: u8,
+    pub muted: bool,
 
     // --- window persistence (T1.20) ---
     last_rect: Option<egui::Rect>,
@@ -63,6 +83,9 @@ impl MyRadioApp {
             metadata: None,
             stations,
             selected: None,
+            tab: Tab::All,
+            editor: EditorState::default(),
+            context_menu: None,
             open_history: None,
             volume,
             muted,
@@ -76,7 +99,7 @@ impl MyRadioApp {
         app
     }
 
-    fn sync_playlist(&mut self) {
+    pub fn sync_playlist(&mut self) {
         let list: Vec<StationRef> = self
             .stations
             .iter()
@@ -85,7 +108,7 @@ impl MyRadioApp {
         self.engine.send(Command::SetPlaylist(list));
     }
 
-    fn reload_stations(&mut self) {
+    pub fn reload_stations(&mut self) {
         match self.repo.list() {
             Ok(list) => {
                 self.stations = list;
@@ -95,7 +118,20 @@ impl MyRadioApp {
         }
     }
 
-    fn play_station(&mut self, s: &Station) {
+    /// Stations shown by the active tab (T1.19).
+    pub fn visible_stations(&self) -> Vec<Station> {
+        match self.tab {
+            Tab::All => self.stations.clone(),
+            Tab::Favorites => self.stations.iter().filter(|s| s.is_favorite).cloned().collect(),
+            Tab::Recent => self.repo.recent(100).unwrap_or_default(),
+        }
+    }
+
+    pub fn station_by_id(&self, id: i64) -> Option<Station> {
+        self.stations.iter().find(|s| s.id == id).cloned()
+    }
+
+    pub fn play_station(&mut self, s: &Station) {
         if s.is_hls {
             // MVP: HLS is not supported (SPEC §7) — tell the user, don't try.
             self.repo_warning = Some(format!("「{}」是 HLS 串流,目前版本不支援", s.name));
@@ -106,7 +142,7 @@ impl MyRadioApp {
             .send(Command::Play(StationRef::new(s.id, s.name.clone(), s.play_url().to_string())));
     }
 
-    fn toggle_play(&mut self) {
+    pub fn toggle_play(&mut self) {
         match &self.state {
             PlayerState::Playing | PlayerState::Buffering | PlayerState::Reconnecting { .. } => {
                 self.engine.send(Command::Pause);
@@ -125,16 +161,97 @@ impl MyRadioApp {
         }
     }
 
-    fn set_volume(&mut self, v: u8) {
+    pub fn set_volume(&mut self, v: u8) {
         self.volume = v.min(100);
         self.cfg.volume = self.volume;
         self.engine.send(Command::SetVolume(self.volume));
     }
 
-    fn set_muted(&mut self, m: bool) {
+    pub fn set_muted(&mut self, m: bool) {
         self.muted = m;
         self.cfg.muted = m;
         self.engine.send(Command::SetMuted(m));
+    }
+
+    pub fn toggle_favorite(&mut self, id: i64, fav: bool) {
+        match self.repo.set_favorite(id, fav) {
+            Ok(()) => self.reload_stations(),
+            Err(e) => tracing::error!(error = %e, "set_favorite failed"),
+        }
+    }
+
+    pub fn delete_station(&mut self, id: i64) {
+        match self.repo.delete(id) {
+            Ok(()) => {
+                if self.selected == Some(id) {
+                    self.selected = None;
+                }
+                self.reload_stations();
+            }
+            Err(e) => tracing::error!(error = %e, "delete failed"),
+        }
+    }
+
+    // --- station editor (T1.18) ---
+
+    pub fn open_editor_add(&mut self) {
+        self.editor = EditorState {
+            open: true,
+            editing: None,
+            name: String::new(),
+            url: String::new(),
+            error: None,
+        };
+    }
+
+    pub fn open_editor_edit(&mut self, id: i64) {
+        if let Some(s) = self.station_by_id(id) {
+            self.editor = EditorState {
+                open: true,
+                editing: Some(id),
+                name: s.name.clone(),
+                url: s.url.clone(),
+                error: None,
+            };
+        }
+    }
+
+    /// Validate + persist the editor form. Ok(true) = saved (and can close).
+    pub fn save_editor(&mut self) -> bool {
+        let name = self.editor.name.trim().to_string();
+        let url = self.editor.url.trim().to_string();
+
+        // Validation (T1.18): name, URL scheme, duplicates via repo (FR-01/FR-13).
+        if name.is_empty() {
+            self.editor.error = Some("請輸入電台名稱".into());
+            return false;
+        }
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            self.editor.error = Some("URL 必須以 http:// 或 https:// 開頭".into());
+            return false;
+        }
+        let is_hls = url.contains(".m3u8");
+
+        let new = NewStation {
+            name: name.clone(),
+            url: url.clone(),
+            is_hls,
+            ..Default::default()
+        };
+        let result = match self.editor.editing {
+            None => self.repo.add(&new).map(|_| ()),
+            Some(id) => self.repo.update(id, &new).map(|_| ()),
+        };
+        match result {
+            Ok(()) => {
+                self.reload_stations();
+                true
+            }
+            Err(e) => {
+                self.editor.error = Some(e.to_string());
+                false
+            }
+        }
     }
 
     // --- events ---
@@ -189,9 +306,10 @@ impl MyRadioApp {
         });
     }
 
-    // --- drawing ---
+    // --- drawing helpers shared by ui/* ---
 
-    fn draw_state(&mut self, ui: &mut Ui) {
+    pub fn draw_now_playing(&self, ui: &mut Ui) {
+        use egui::{Color32, RichText};
         let (icon, text, color): (&str, String, Color32) = match &self.state {
             PlayerState::Stopped => ("⏹", "停止".into(), Color32::GRAY),
             PlayerState::Buffering => ("◌", "緩衝中…".into(), Color32::from_rgb(89, 140, 242)),
@@ -213,94 +331,13 @@ impl MyRadioApp {
                 self.engine.send(Command::Retry);
             }
         });
-    }
-
-    fn draw_now_playing(&self, ui: &mut Ui) {
+        ui.separator();
         let line = match (&self.now_playing, &self.metadata) {
             (Some(s), Some(t)) => format!("{} — {}", s.name, t),
             (Some(s), None) => s.name.clone(),
             (None, _) => "未在播放".into(),
         };
-        ui.label(RichText::new(line).monospace());
-    }
-
-    fn draw_station_list(&mut self, ui: &mut Ui) {
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            // Snapshot to avoid borrow conflicts while mutating on click.
-            let snapshot: Vec<Station> = self.stations.clone();
-            for s in snapshot.into_iter() {
-                let is_selected = self.selected == Some(s.id);
-                let is_playing = self.now_playing.as_ref().map(|n| n.id) == Some(s.id);
-
-                ui.horizontal(|ui| {
-                    let tag = match (&s.codec, s.bitrate) {
-                        (Some(c), Some(b)) => format!("[{c}·{b}]"),
-                        (Some(c), None) => format!("[{c}]"),
-                        _ => String::new(),
-                    };
-                    let label = if is_playing {
-                        RichText::new(format!("▶ {} {tag}", s.name)).strong()
-                    } else {
-                        RichText::new(format!("♪ {} {tag}", s.name))
-                    };
-                    let resp = ui.selectable_label(is_selected, label);
-                    if resp.clicked() {
-                        self.selected = Some(s.id);
-                    }
-                    if resp.double_clicked() {
-                        self.play_station(&s);
-                    }
-
-                    // ★ favorite toggle (FR-08)
-                    let star = if s.is_favorite { "★".to_string() } else { "☆".to_string() };
-                    if ui.small_button(star).clicked() {
-                        match self.repo.set_favorite(s.id, !s.is_favorite) {
-                            Ok(()) => self.reload_stations(),
-                            Err(e) => tracing::error!(error = %e, "set_favorite failed"),
-                        }
-                    }
-                });
-            }
-            if self.stations.is_empty() {
-                ui.label(RichText::new("電台庫是空的—新增電台功能見下方(Phase 4)").weak());
-            }
-        });
-    }
-
-    fn draw_player_bar(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            // Transport (FR-02)
-            if ui.add(egui::Button::new("⏮").min_size(egui::vec2(36.0, 28.0))).clicked() {
-                self.engine.send(Command::Prev);
-            }
-            let play_icon = match &self.state {
-                PlayerState::Playing | PlayerState::Buffering | PlayerState::Reconnecting { .. } => "⏸",
-                _ => "▶",
-            };
-            if ui.add(egui::Button::new(play_icon).min_size(egui::vec2(44.0, 28.0))).clicked() {
-                self.toggle_play();
-            }
-            if ui.add(egui::Button::new("⏭").min_size(egui::vec2(36.0, 28.0))).clicked() {
-                self.engine.send(Command::Next);
-            }
-
-            ui.separator();
-
-            // Volume (FR-03)
-            let mute_icon = if self.muted { "🔇" } else { "🔊" };
-            if ui.small_button(mute_icon).clicked() {
-                self.set_muted(!self.muted);
-            }
-            let mut vol = self.volume as f32;
-            ui.add(egui::Slider::new(&mut vol, 0.0..=100.0).text("音量"));
-            let new_vol = vol.round() as u8;
-            if new_vol != self.volume {
-                self.set_volume(new_vol);
-                if self.muted && new_vol > 0 {
-                    self.set_muted(false); // dragging the slider unmutes
-                }
-            }
-        });
+        ui.label(RichText::new(line).strong());
     }
 }
 
@@ -316,6 +353,7 @@ impl App for MyRadioApp {
         }
 
         if let Some(w) = self.repo_warning.clone() {
+            use egui::{Color32, RichText};
             egui::Panel::top("warning").show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.colored_label(Color32::from_rgb(230, 128, 26), RichText::new(format!("⚠ {w}")));
@@ -326,21 +364,43 @@ impl App for MyRadioApp {
             });
         }
 
-        egui::Panel::top("header").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                self.draw_state(ui);
-                ui.separator();
-                self.draw_now_playing(ui);
+        // Menu bar (T1.15)
+        egui::Panel::top("menubar").show(ui, |ui| {
+            egui::MenuBar::new().ui(ui, |ui| {
+                ui.menu_button("文件(|F)", |ui| {
+                    if ui.button("新增電台…").clicked() {
+                        self.open_editor_add();
+                    }
+                    ui.add_space(4.0);
+                    if ui.button("離開").clicked() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                });
+                ui.menu_button("檢視(|V)", |ui| {
+                    for (tab, label) in [(Tab::All, "全部電台"), (Tab::Favorites, "我的最愛"), (Tab::Recent, "最近收聽")] {
+                        if ui.selectable_label(self.tab == tab, label).clicked() {
+                            self.tab = tab;
+                        }
+                    }
+                });
+                ui.menu_button("說明(|H)", |ui| {
+                    ui.label("MyRadio — 極簡網路電台播放程式");
+                    ui.label(format!("版本 {}", env!("CARGO_PKG_VERSION")));
+                });
             });
         });
 
         egui::Panel::bottom("player").show(ui, |ui| {
-            self.draw_player_bar(ui);
+            crate::ui::player_bar::draw(self, ui);
         });
 
         egui::CentralPanel::default().show(ui, |ui| {
-            self.draw_station_list(ui);
+            crate::ui::station_list::draw(self, ui);
         });
+
+        // Overlays
+        crate::ui::station_list::draw_context_menu(self, &ctx);
+        crate::ui::station_editor::draw(self, &ctx);
     }
 }
 

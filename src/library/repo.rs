@@ -77,6 +77,15 @@ impl PartialEq for AddError {
     }
 }
 
+impl std::fmt::Display for AddError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AddError::DuplicateUrl(u) => write!(f, "URL 已存在:{u}"),
+            AddError::Db(e) => write!(f, "資料庫錯誤:{e}"),
+        }
+    }
+}
+
 impl From<rusqlite::Error> for AddError {
     fn from(e: rusqlite::Error) -> Self {
         AddError::Db(e)
