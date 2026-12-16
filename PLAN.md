@@ -69,23 +69,23 @@
 ### 4.1 任務
 
 **骨架與基建**
-- [ ] T1.1 模組目錄落地:`src/{app.rs, ui/, audio/{stream,decode,buffer,output,reconnect}.rs, library/, search/, config.rs, tray.rs, hotkeys.rs}`
-- [ ] T1.2 日誌基建:tracing + 滾動日誌檔(使用者資料目錄)
-- [ ] T1.3 CI 骨架:GitHub Actions 三平台 `cargo build` + `cargo test`(M1 起绿)
+- [x] T1.1 模組目錄落地:`src/{app.rs, ui/, audio/{stream,decode,buffer,output,reconnect}.rs, library/, search/, config.rs, tray.rs, hotkeys.rs}`
+- [x] T1.2 日誌基建:tracing + 滾動日誌檔(使用者資料目錄)
+- [x] T1.3 CI 骨架:GitHub Actions 三平台 `cargo build` + `cargo test`(M1 起绿)
 
 **資料層**
-- [ ] T1.4 SQLite migration 框架 + schema v1(SPEC §5.5)
-- [ ] T1.5 `library/` StationRepo:CRUD、我的最愛、sort_order、play_history
-- [ ] T1.6 `config.rs`:讀寫 SPEC §5.6 設定、預設值、損壞時重建
-- [ ] T1.7 單元測試:CRUD、重複 URL、history、config round-trip
+- [x] T1.4 SQLite migration 框架 + schema v1(SPEC §5.5)
+- [x] T1.5 `library/` StationRepo:CRUD、我的最愛、sort_order、play_history
+- [x] T1.6 `config.rs`:讀寫 SPEC §5.6 設定、預設值、損壞時重建
+- [x] T1.7 單元測試:CRUD、重複 URL、history、config round-trip
 
 **音訊引擎(M0 原型產品化)**
-- [ ] T1.8 Command/Event 協議定義(`Command::{Play, Pause, Resume, Stop, Next, Prev, SetVolume, Mute, Retry}` / `Event::{State, Metadata, Volume, Error}`)
-- [ ] T1.9 音訊執行緒完整生命週期:播放→暫停(斷線丢緩衝)→繼續→換台→停止;無殘留聲音
-- [ ] T1.10 重連狀態機产品化(FR-04:退避序列、狀態事件、可取消)
-- [ ] T1.11 有界 buffer + 背壓 + 高/低水位狀態(FR-05)
-- [ ] T1.12 音量增益 + 靜音 + 持久化(FR-03)
-- [ ] T1.13 錯誤分類(FR-13)與逾時(NFR-02)
+- [x] T1.8 Command/Event 協議定義(`Command::{Play, Pause, Resume, Stop, Next, Prev, SetVolume, Mute, Retry}` / `Event::{State, Metadata, Volume, Error}`)
+- [x] T1.9 音訊執行緒完整生命週期:播放→暫停(斷線丢緩衝)→繼續→換台→停止;無殘留聲音
+- [x] T1.10 重連狀態機产品化(FR-04:退避序列、狀態事件、可取消)
+- [x] T1.11 有界 buffer + 背壓 + 高/低水位狀態(FR-05)
+- [x] T1.12 音量增益 + 靜音 + 持久化(FR-03)
+- [x] T1.13 錯誤分類(FR-13)與逾時(NFR-02)
 - [ ] T1.14 整合測試:對真實電台播放 5 分鐘腳本(可選,手动 checklist 亦可)
 
 **UI 骨架**
