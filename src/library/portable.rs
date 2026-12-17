@@ -146,6 +146,19 @@ pub struct ImportFailure {
     pub reason: String,
 }
 
+/// 疑似重複(LI-003.F4;不阻擋入庫,僅列於摘要)。
+#[derive(Debug, Clone)]
+pub struct NearDup {
+    /// 檔內位置(1-based)。
+    pub index: usize,
+    /// 檔內筆名稱。
+    pub name: String,
+    /// 與之疑似重複的既有筆名稱。
+    pub existing_name: String,
+    /// 疑似原因(同位址不同參數/同名)。
+    pub reason: String,
+}
+
 /// 匯入結果摘要(LI-003.F2)。
 #[derive(Debug, Clone, Default)]
 pub struct ImportSummary {
@@ -153,6 +166,8 @@ pub struct ImportSummary {
     pub skipped: usize,
     pub overwritten: usize,
     pub failed: Vec<ImportFailure>,
+    /// 疑似重複清單(LI-003.F4)。
+    pub near_dups: Vec<NearDup>,
 }
 
 #[derive(Debug)]
@@ -209,6 +224,29 @@ fn new_station_from(st: &ExportStation, existing: Option<&Station>) -> NewStatio
     }
 }
 
+/// URL 去掉 query/fragment 後的基準形式(LI-003.F4:host+path 比對)。
+fn base_url(url: &str) -> String {
+    let n = normalize_url(url);
+    let end = n.find(['?', '#']).unwrap_or(n.len());
+    n[..end].to_string()
+}
+
+/// 近重複偵測(LI-003.F4):同 host+path(query 異)或同名 → (既有筆名, 原因)。
+/// 呼叫端保證正規化鍵不同(正重複已走跳過/覆蓋)。
+fn find_near_dup<'a>(existing: &'a [Station], name: &str, url: &str) -> Option<(&'a str, &'static str)> {
+    let base = base_url(url);
+    existing
+        .iter()
+        .find(|s| base_url(&s.url) == base)
+        .map(|s| (s.name.as_str(), "同位址、不同參數"))
+        .or_else(|| {
+            existing
+                .iter()
+                .find(|s| s.name.trim() == name)
+                .map(|s| (s.name.as_str(), "名稱相同"))
+        })
+}
+
 /// 匯入 JSON(LI-003.F2)。逐筆交易:驗證失敗不阻斷其餘、部分失敗不回滾。
 pub fn import_from_string(
     repo: &StationRepo,
@@ -232,6 +270,8 @@ pub fn import_from_string(
         .ok_or_else(|| PortableError::BadFormat("缺少或非法的 stations 陣列".into()))?;
 
     let mut summary = ImportSummary::default();
+    // 近重複比對基準:彙入開始前的既有筆(檔內新筆互不比對,F4 範圍)。
+    let existing_snapshot = repo.list().map_err(PortableError::Db)?;
     for (i, entry) in stations.iter().enumerate() {
         let idx = i + 1;
         let st: ExportStation = match serde_json::from_value(entry.clone()) {
@@ -305,6 +345,17 @@ pub fn import_from_string(
                                 });
                                 continue;
                             }
+                        }
+                        // 近重複提示(LI-003.F4;不阻擋,僅列清單)。
+                        if let Some((existing_name, reason)) =
+                            find_near_dup(&existing_snapshot, name, &new.url)
+                        {
+                            summary.near_dups.push(NearDup {
+                                index: idx,
+                                name: name.to_string(),
+                                existing_name: existing_name.to_string(),
+                                reason: reason.to_string(),
+                            });
                         }
                         summary.added += 1;
                     }
@@ -647,5 +698,72 @@ mod tests {
         assert_eq!(s.failed[0].index, 1);
         assert_eq!(s.failed[1].index, 2);
         assert_eq!(repo.list().unwrap()[0].name, "Good");
+    }
+
+    // --- 近重複提示(LI-003.F4)---
+
+    // spec: LI-003.F4(同 host+path、query 異 → 疑似重複清單,不阻擋入庫)
+    #[test]
+    fn import_near_dup_same_host_path_diff_query() {
+        let repo = StationRepo::open_in_memory();
+        repo.add(&NewStation {
+            name: "既有台".into(),
+            url: "https://x.example/live.mp3?token=abc".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        // 檔內:同 host+path 但 query 不同 → 正規化鍵異 → 入庫 + 列疑似重複
+        let file = file_json(vec![json!({
+            "name": "新台",
+            "url": "https://x.example/live.mp3?token=def",
+        })]);
+        let s = import_from_string(&repo, &file, ImportStrategy::SkipDuplicates).unwrap();
+        assert_eq!(s.added, 1, "F4 不阻擋入庫");
+        assert_eq!(s.near_dups.len(), 1);
+        assert_eq!(s.near_dups[0].index, 1);
+        assert_eq!(s.near_dups[0].name, "新台");
+        assert_eq!(s.near_dups[0].existing_name, "既有台");
+        assert!(!s.near_dups[0].reason.is_empty());
+    }
+
+    // spec: LI-003.F4(名稱相同、URL 完全不同 → 疑似重複清單)
+    #[test]
+    fn import_near_dup_same_name() {
+        let repo = StationRepo::open_in_memory();
+        repo.add(&NewStation {
+            name: "同名台".into(),
+            url: "https://one.example/1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let file = file_json(vec![json!({
+            "name": "同名台",
+            "url": "https://two.example/2",
+        })]);
+        let s = import_from_string(&repo, &file, ImportStrategy::SkipDuplicates).unwrap();
+        assert_eq!(s.added, 1);
+        assert_eq!(s.near_dups.len(), 1);
+        assert_eq!(s.near_dups[0].existing_name, "同名台");
+    }
+
+    // spec: LI-003.F4(正重複走跳過/覆蓋、不進疑似清單;無關筆不誤報)
+    #[test]
+    fn import_near_dup_not_flagged_for_exact_or_unrelated() {
+        let repo = StationRepo::open_in_memory();
+        repo.add(&NewStation {
+            name: "A".into(),
+            url: "https://a.example/1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let file = file_json(vec![
+            // 正規化同鍵 → 跳過(非疑似)
+            station_json(json!("A2"), json!("https://A.example:443/1/")),
+            // 無關筆 → 不進清單
+            station_json(json!(" unrelated "), json!("https://unrelated.example/9")),
+        ]);
+        let s = import_from_string(&repo, &file, ImportStrategy::SkipDuplicates).unwrap();
+        assert_eq!((s.added, s.skipped), (1, 1));
+        assert_eq!(s.near_dups.len(), 0, "跳過與無關筆不應列疑似重複");
     }
 }
