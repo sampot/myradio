@@ -12,7 +12,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::repo::{Station, StationRepo};
+use super::normalize::normalize_url;
+use super::repo::{AddError, NewStation, Station, StationRepo};
 
 /// 匯出檔案 schema 版本(LI-003.F1)。
 pub const EXPORT_VERSION: u32 = 1;
@@ -129,6 +130,196 @@ pub fn export_to_string(repo: &StationRepo) -> Result<String, Box<dyn std::error
     Ok(s)
 }
 
+/// 匯入衝突策略(LI-003.F2)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ImportStrategy {
+    #[default]
+    SkipDuplicates,
+    Overwrite,
+}
+
+/// 單筆驗證/寫入失敗(LI-003.F2:index 為 1-based)。
+#[derive(Debug, Clone)]
+pub struct ImportFailure {
+    pub index: usize,
+    pub name: String,
+    pub reason: String,
+}
+
+/// 匯入結果摘要(LI-003.F2)。
+#[derive(Debug, Clone, Default)]
+pub struct ImportSummary {
+    pub added: usize,
+    pub skipped: usize,
+    pub overwritten: usize,
+    pub failed: Vec<ImportFailure>,
+}
+
+#[derive(Debug)]
+pub enum PortableError {
+    Json(serde_json::Error),
+    BadFormat(String),
+    Db(rusqlite::Error),
+}
+
+impl std::fmt::Display for PortableError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PortableError::Json(e) => write!(f, "JSON 解析失敗:{e}"),
+            PortableError::BadFormat(m) => write!(f, "檔案格式不符:{m}"),
+            PortableError::Db(e) => write!(f, "資料庫錯誤:{e}"),
+        }
+    }
+}
+
+impl std::error::Error for PortableError {}
+
+/// 檔內一筆 → NewStation。
+///
+/// `existing` 為比對到的既有筆(覆蓋模式):
+/// - rb_uuid:檔內缺漏時保留既有值(防禦性);
+/// - url_resolved:URL 正規化後相同 → 保留;變更 → 清除(避免 stale);
+/// - is_hls:沿用既有(檔格式不含此欄)。
+fn new_station_from(st: &ExportStation, existing: Option<&Station>) -> NewStation {
+    let url = st.url.trim().to_string();
+    let url_resolved = existing.and_then(|e| {
+        if normalize_url(&e.url) == normalize_url(&url) {
+            e.url_resolved.clone()
+        } else {
+            None
+        }
+    });
+    NewStation {
+        rb_uuid: st
+            .rb_uuid
+            .clone()
+            .or_else(|| existing.and_then(|e| e.rb_uuid.clone())),
+        name: st.name.trim().to_string(),
+        url,
+        url_resolved,
+        homepage: st.homepage.clone(),
+        favicon: st.favicon.clone(),
+        tags: st.tags.clone(),
+        country: st.country.clone(),
+        countrycode: st.countrycode.clone(),
+        language: st.language.clone(),
+        codec: st.codec.clone(),
+        bitrate: st.bitrate,
+        is_hls: existing.is_some_and(|e| e.is_hls),
+    }
+}
+
+/// 匯入 JSON(LI-003.F2)。逐筆交易:驗證失敗不阻斷其餘、部分失敗不回滾。
+pub fn import_from_string(
+    repo: &StationRepo,
+    json: &str,
+    strategy: ImportStrategy,
+) -> Result<ImportSummary, PortableError> {
+    // 先以 Value 解析:逐筆錯誤要能定位與續跑,不能整檔一次性 deserialize。
+    let v: serde_json::Value = serde_json::from_str(json).map_err(PortableError::Json)?;
+    match v.get("version").and_then(serde_json::Value::as_u64) {
+        Some(v) if v == EXPORT_VERSION as u64 => {}
+        Some(other) => {
+            return Err(PortableError::BadFormat(format!(
+                "版本 {other},目前支援 {EXPORT_VERSION}"
+            )));
+        }
+        None => return Err(PortableError::BadFormat("缺少 version 欄位".into())),
+    }
+    let stations = v
+        .get("stations")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| PortableError::BadFormat("缺少或非法的 stations 陣列".into()))?;
+
+    let mut summary = ImportSummary::default();
+    for (i, entry) in stations.iter().enumerate() {
+        let idx = i + 1;
+        let st: ExportStation = match serde_json::from_value(entry.clone()) {
+            Ok(st) => st,
+            Err(e) => {
+                summary.failed.push(ImportFailure {
+                    index: idx,
+                    name: entry
+                        .get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    reason: e.to_string(),
+                });
+                continue;
+            }
+        };
+        let name = st.name.trim();
+        let url = st.url.trim();
+        if name.is_empty() || url.is_empty() {
+            summary.failed.push(ImportFailure {
+                index: idx,
+                name: name.to_string(),
+                reason: if name.is_empty() {
+                    "name 必填且不可空白".into()
+                } else {
+                    "url 必填且不可空白".into()
+                },
+            });
+            continue;
+        }
+        let existing = repo
+            .find_match(&normalize_url(url), st.rb_uuid.as_deref())
+            .map_err(PortableError::Db)?;
+        match (&existing, strategy) {
+            // 跳過模式:去重檢查(F3)命中 → 跳過。
+            (Some(_), ImportStrategy::SkipDuplicates) => summary.skipped += 1,
+            // 覆蓋模式:更新內容欄位;本地行為欄位(update 不寫那些欄)自然保留。
+            (Some(ex), ImportStrategy::Overwrite) => {
+                let new = new_station_from(&st, Some(ex));
+                match repo.update(ex.id, &new) {
+                    Ok(_) => summary.overwritten += 1,
+                    Err(e) => summary
+                        .failed
+                        .push(ImportFailure { index: idx, name: name.to_string(), reason: e.to_string() }),
+                }
+            }
+            (None, _) => {
+                let new = new_station_from(&st, None);
+                match repo.add(&new) {
+                    Ok(s) => {
+                        if let Err(e) = repo.import_restore_local(
+                            s.id,
+                            st.sort_order,
+                            st.play_count,
+                            st.last_played_at.as_deref(),
+                        ) {
+                            summary.failed.push(ImportFailure {
+                                index: idx,
+                                name: name.to_string(),
+                                reason: e.to_string(),
+                            });
+                            continue;
+                        }
+                        if st.is_favorite {
+                            if let Err(e) = repo.set_favorite(s.id, true) {
+                                summary.failed.push(ImportFailure {
+                                    index: idx,
+                                    name: name.to_string(),
+                                    reason: e.to_string(),
+                                });
+                                continue;
+                            }
+                        }
+                        summary.added += 1;
+                    }
+                    // F3 完整規則命中(如 url_resolved 碰撞):視為重複跳過。
+                    Err(AddError::DuplicateUrl(_)) => summary.skipped += 1,
+                    Err(e) => summary
+                        .failed
+                        .push(ImportFailure { index: idx, name: name.to_string(), reason: e.to_string() }),
+                }
+            }
+        }
+    }
+    Ok(summary)
+}
+
 // spec: LI-003.F1(匯出:schema/欄位齊全/排除內部欄位)
 #[cfg(test)]
 mod tests {
@@ -213,5 +404,248 @@ mod tests {
         // compile guard:函式存在且回傳 Result<String, _>
         let repo = StationRepo::open_in_memory();
         let _r: Result<String, _> = export_to_string(&repo);
+    }
+
+    // --- 匯入(LI-003.F2)---
+
+    use super::{import_from_string, ImportStrategy};
+    use serde_json::json;
+
+    fn station_json(name: serde_json::Value, url: serde_json::Value) -> serde_json::Value {
+        json!({ "name": name, "url": url })
+    }
+
+    fn file_json(stations: Vec<serde_json::Value>) -> String {
+        serde_json::to_string(&json!({
+            "version": 1,
+            "exported_at": "2026-12-17T00:00:00Z",
+            "stations": stations,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn import_skip_strategy_counts() {
+        let repo = StationRepo::open_in_memory();
+        let a = repo
+            .add(&NewStation { name: "A".into(), url: "https://a.example/1".into(), ..Default::default() })
+            .unwrap();
+        repo.set_favorite(a.id, true).unwrap();
+
+        // 檔:A(正規化重複)、B(新)、缺 name(驗證失敗)
+        let bad = json!({ "url": "https://noname.example/x" });
+        let file = file_json(vec![
+            station_json(json!("A 別名"), json!("https://A.example:443/1/")),
+            station_json(json!("B"), json!("https://b.example/2")),
+            bad,
+        ]);
+        let s = import_from_string(&repo, &file, ImportStrategy::SkipDuplicates).unwrap();
+        assert_eq!(s.added, 1);
+        assert_eq!(s.skipped, 1);
+        assert_eq!(s.overwritten, 0);
+        assert_eq!(s.failed.len(), 1);
+        assert_eq!(s.failed[0].index, 3); // 1-based
+        assert!(!s.failed[0].reason.is_empty());
+        // 既有 A 不受影響(最愛保留、名稱未改)
+        let a2 = repo.get(a.id).unwrap().unwrap();
+        assert!(a2.is_favorite);
+        assert_eq!(a2.name, "A");
+    }
+
+    #[test]
+    fn import_overwrite_updates_content_keeps_local() {
+        let mut repo = StationRepo::open_in_memory();
+        let mut a = NewStation {
+            name: "A".into(),
+            url: "https://a.example/1".into(),
+            tags: Some("old".into()),
+            codec: Some("MP3".into()),
+            ..Default::default()
+        };
+        a.rb_uuid = Some("u1".into());
+        let sa = repo.add(&a).unwrap();
+        repo.set_favorite(sa.id, true).unwrap();
+        repo.record_play_start(sa.id, "A").unwrap();
+
+        // 檔:A 同鍵、內容更新(tags/codec/name);無本地欄位
+        let file = file_json(vec![json!({
+            "name": "A 新名稱",
+            "url": "https://a.example:443/1/",
+            "tags": "new",
+            "codec": "AAC",
+            "bitrate": 128,
+            "rb_uuid": "u1",
+        })]);
+        let s = import_from_string(&repo, &file, ImportStrategy::Overwrite).unwrap();
+        assert_eq!(s.overwritten, 1);
+        assert_eq!(s.added, 0);
+        let a2 = repo.get(sa.id).unwrap().unwrap();
+        assert_eq!(a2.name, "A 新名稱");
+        assert_eq!(a2.tags.as_deref(), Some("new"));
+        assert_eq!(a2.codec.as_deref(), Some("AAC"));
+        assert_eq!(a2.bitrate, Some(128));
+        // 本地行為欄位保留
+        assert!(a2.is_favorite);
+        assert_eq!(a2.play_count, 1);
+        assert!(a2.last_played_at.is_some());
+    }
+
+    #[test]
+    fn import_overwrite_url_resolved_semantics() {
+        let repo = StationRepo::open_in_memory();
+        let mut a = NewStation {
+            name: "A".into(),
+            url: "https://a.example/1".into(),
+            url_resolved: Some("https://cdn.example/1.mp3".into()),
+            ..Default::default()
+        };
+        a.rb_uuid = Some("u1".into());
+        repo.add(&a).unwrap();
+
+        // URL 不變(正規化同鍵)→ url_resolved 保留
+        let same = file_json(vec![json!({
+            "name": "A2", "url": "https://a.example/1", "rb_uuid": "u1",
+        })]);
+        assert_eq!(import_from_string(&repo, &same, ImportStrategy::Overwrite).unwrap().overwritten, 1);
+        let a2 = repo.list().unwrap().remove(0);
+        assert_eq!(a2.url_resolved.as_deref(), Some("https://cdn.example/1.mp3"));
+
+        // 經 rb_uuid 匹配但 URL _change → url_resolved 清除(避免 stale)
+        let changed = file_json(vec![json!({
+            "name": "A3", "url": "https://new.example/9", "rb_uuid": "u1",
+        })]);
+        assert_eq!(import_from_string(&repo, &changed, ImportStrategy::Overwrite).unwrap().overwritten, 1);
+        let a3 = repo.list().unwrap().remove(0);
+        assert_eq!(a3.url, "https://new.example/9");
+        assert_eq!(a3.url_resolved, None);
+    }
+
+    #[test]
+    fn import_overwrite_keeps_existing_uuid_when_file_lacks_it() {
+        let repo = StationRepo::open_in_memory();
+        let mut a = NewStation { name: "A".into(), url: "https://a.example/1".into(), ..Default::default() };
+        a.rb_uuid = Some("u1".into());
+        repo.add(&a).unwrap();
+        // 檔內無 rb_uuid、URL 同鍵 → 覆蓋但保留既有 uuid(防禦性)
+        let file = file_json(vec![json!({ "name": "A2", "url": "https://a.example/1" })]);
+        assert_eq!(import_from_string(&repo, &file, ImportStrategy::Overwrite).unwrap().overwritten, 1);
+        let a2 = repo.list().unwrap().remove(0);
+        assert_eq!(a2.name, "A2");
+        assert_eq!(a2.rb_uuid.as_deref(), Some("u1"));
+    }
+
+    #[test]
+    fn import_new_station_restores_local_fields() {
+        let repo = StationRepo::open_in_memory();
+        let file = file_json(vec![json!({
+            "name": "N", "url": "https://n.example/1",
+            "is_favorite": true, "sort_order": 7,
+            "play_count": 42, "last_played_at": "2026-12-01 10:00:00",
+        })]);
+        let s = import_from_string(&repo, &file, ImportStrategy::SkipDuplicates).unwrap();
+        assert_eq!(s.added, 1);
+        let n = repo.list().unwrap().remove(0);
+        assert!(n.is_favorite);
+        assert_eq!(n.sort_order, 7);
+        assert_eq!(n.play_count, 42);
+        assert_eq!(n.last_played_at.as_deref(), Some("2026-12-01 10:00:00"));
+    }
+
+    #[test]
+    fn import_intra_file_duplicate() {
+        let repo = StationRepo::open_in_memory();
+        // 同檔兩筆正規化同鍵:第一筆入庫、第二筆跳過(Skip)
+        let file = file_json(vec![
+            station_json(json!("X"), json!("https://x.example/1")),
+            station_json(json!("X2"), json!("https://x.example:443/1/")),
+        ]);
+        let s = import_from_string(&repo, &file, ImportStrategy::SkipDuplicates).unwrap();
+        assert_eq!(s.added, 1);
+        assert_eq!(s.skipped, 1);
+        assert_eq!(repo.list().unwrap().len(), 1);
+    }
+
+    // spec: LI-003.N2(export→清空→import round-trip 等價)
+    #[test]
+    fn roundtrip_export_import_equivalence() {
+        let mut repo = StationRepo::open_in_memory();
+        let mut a = NewStation {
+            name: "Round".into(),
+            url: "https://round.example/live.mp3".into(),
+            tags: Some("t1,t2".into()),
+            codec: Some("MP3".into()),
+            bitrate: Some(192),
+            country: Some("XX".into()),
+            ..Default::default()
+        };
+        a.rb_uuid = Some("rt-uuid".into());
+        let sa = repo.add(&a).unwrap();
+        repo.set_favorite(sa.id, true).unwrap();
+        repo.record_play_start(sa.id, "Round").unwrap();
+        repo.add(&NewStation {
+            name: "Plain".into(),
+            url: "https://plain.example/x".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let before = repo.list().unwrap();
+
+        let json = export_to_string(&repo).unwrap();
+        // 清空庫
+        for s in &before {
+            repo.delete(s.id).unwrap();
+        }
+        assert!(repo.list().unwrap().is_empty());
+
+        let summary = import_from_string(&repo, &json, ImportStrategy::SkipDuplicates).unwrap();
+        assert_eq!(summary.added, 2);
+        assert_eq!(summary.failed.len(), 0);
+
+        let after = repo.list().unwrap();
+        assert_eq!(after.len(), 2);
+        for (b, a) in before.iter().zip(after.iter()) {
+            assert_eq!(b.name, a.name);
+            assert_eq!(b.url, a.url);
+            assert_eq!(b.is_favorite, a.is_favorite);
+            assert_eq!(b.sort_order, a.sort_order);
+            assert_eq!(b.play_count, a.play_count);
+            assert_eq!(b.last_played_at.is_some(), a.last_played_at.is_some());
+            assert_eq!(b.tags, a.tags);
+            assert_eq!(b.rb_uuid, a.rb_uuid);
+        }
+    }
+
+    #[test]
+    fn import_rejects_bad_files() {
+        let repo = StationRepo::open_in_memory();
+        // 非 JSON
+        assert!(import_from_string(&repo, "not json", ImportStrategy::SkipDuplicates).is_err());
+        // 版本不符
+        let v2 = serde_json::to_string(&json!({ "version": 999, "stations": [] })).unwrap();
+        assert!(import_from_string(&repo, &v2, ImportStrategy::SkipDuplicates).is_err());
+        // 缺 stations
+        let no_st = serde_json::to_string(&json!({ "version": 1 })).unwrap();
+        assert!(import_from_string(&repo, &no_st, ImportStrategy::SkipDuplicates).is_err());
+        // 空 stations → 成功、零計數
+        let empty = file_json(vec![]);
+        let s = import_from_string(&repo, &empty, ImportStrategy::SkipDuplicates).unwrap();
+        assert_eq!((s.added, s.skipped, s.overwritten, s.failed.len()), (0, 0, 0, 0));
+    }
+
+    #[test]
+    fn import_validation_failure_does_not_block_rest() {
+        let repo = StationRepo::open_in_memory();
+        // 第一筆 url 型別錯(數字)、第二筆 name 空字串、第三筆正常
+        let file = file_json(vec![
+            json!({ "name": "Bad1", "url": 123 }),
+            json!({ "name": "   ", "url": "https://blank.example/x" }),
+            station_json(json!("Good"), json!("https://good.example/1")),
+        ]);
+        let s = import_from_string(&repo, &file, ImportStrategy::SkipDuplicates).unwrap();
+        assert_eq!(s.added, 1);
+        assert_eq!(s.failed.len(), 2);
+        assert_eq!(s.failed[0].index, 1);
+        assert_eq!(s.failed[1].index, 2);
+        assert_eq!(repo.list().unwrap()[0].name, "Good");
     }
 }

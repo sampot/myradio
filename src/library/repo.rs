@@ -226,6 +226,47 @@ impl StationRepo {
         Ok(n > 0)
     }
 
+    /// 依正規化鍵或 rb_uuid 找既有筆(匯入去重偵測,LI-003.F2/F3)。
+    /// 正規化鍵優先;找不到回傳 None。
+    pub fn find_match(&self, norm_url: &str, rb_uuid: Option<&str>) -> rusqlite::Result<Option<Station>> {
+        let by_url: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM stations WHERE url_normalized = ?1",
+                [norm_url],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(id) = by_url {
+            return self.get(id);
+        }
+        if let Some(uuid) = rb_uuid {
+            let by_uuid: Option<i64> = self
+                .conn
+                .query_row("SELECT id FROM stations WHERE rb_uuid = ?1", [uuid], |r| r.get(0))
+                .optional()?;
+            if let Some(id) = by_uuid {
+                return self.get(id);
+            }
+        }
+        Ok(None)
+    }
+
+    /// 匯入時還原本地欄位(LI-003.F2):排序與播放統計。
+    pub fn import_restore_local(
+        &self,
+        id: i64,
+        sort_order: i64,
+        play_count: i64,
+        last_played_at: Option<&str>,
+    ) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE stations SET sort_order = ?1, play_count = ?2, last_played_at = ?3 WHERE id = ?4",
+            params![sort_order, play_count, last_played_at, id],
+        )?;
+        Ok(())
+    }
+
     /// 正規化重複檢查(LI-003.F3;舊 FR-01/FR-07 語意的正規化延伸)。
     ///
     /// 候選與既有筆互為重複的條件(正規化後比較):
