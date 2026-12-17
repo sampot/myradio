@@ -411,11 +411,6 @@ impl MyRadioApp {
     }
 
     pub fn play_station(&mut self, s: &Station) {
-        if s.is_hls {
-            // MVP: HLS is not supported (SPEC §7) — tell the user, don't try.
-            self.repo_warning = Some(format!("「{}」是 HLS 串流,目前版本不支援", s.name));
-            return;
-        }
         self.selected = Some(s.id);
         self.engine
             .send(Command::Play(StationRef::new(s.id, s.name.clone(), s.play_url().to_string())));
@@ -1451,9 +1446,9 @@ impl Drop for MyRadioApp {
     }
 }
 
-/// 替代來源候選篩選:排除本電台自身的 uuid、目前播放中的 URL、
-/// HLS(不支援)與沒有 resolved URL 的條目。輸入已由 RB client 按
-/// clickcount 遞減排序,取第一個即為「最多數人在聽的正常來源」。
+/// 替代來源候選篩選:排除本電台自身的 uuid、目前播放中的 URL與沒有
+/// resolved URL 的條目(HLS 亦為合法候選 — AU-008.F6)。輸入已由 RB
+/// client 按 clickcount 遞減排序,取第一個即為「最多數人在聽的正常來源」。
 fn heal_candidates(list: Vec<SearchStation>, exclude_uuid: &str, current_url: &str) -> Vec<SearchStation> {
     list.into_iter()
         .filter(|c| c.stationuuid != exclude_uuid)
@@ -1462,7 +1457,6 @@ fn heal_candidates(list: Vec<SearchStation>, exclude_uuid: &str, current_url: &s
                 .as_deref()
                 .is_some_and(|u| !u.trim().is_empty() && u != current_url)
         })
-        .filter(|c| !c.is_hls())
         .collect()
 }
 
@@ -1482,19 +1476,20 @@ mod tests {
     }
 
     #[test]
-    fn heal_candidates_filters_self_current_and_hls() {
+    fn heal_candidates_filters_self_and_current() {
         let current = "http://teaser.example/live";
         let list = vec![
             ss("self-uuid", Some(current), 100, 0),          // 本電台自己
             ss("same-url", Some(current), 90, 0),             // 相同 URL(換湯不藥)
-            ss("hls-one", Some("http://x/playlist.m3u8"), 80, 1), // HLS 不支援
-            ss("good", Some("http://good.example/live"), 70, 0),  // ← 正解
+            // AU-008.F6:HLS 不再排除 — 自癒候選可含 HLS 電台
+            ss("hls-one", Some("http://x/playlist.m3u8"), 80, 1),
+            ss("good", Some("http://good.example/live"), 70, 0),
             ss("no-url", None, 60, 0),                        // 沒有 resolved URL
             ss("blank-url", Some("  "), 50, 0),               // 空白 URL
         ];
         let out = heal_candidates(list, "self-uuid", current);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].stationuuid, "good");
+        let ids: Vec<&str> = out.iter().map(|s| s.stationuuid.as_str()).collect();
+        assert_eq!(ids, vec!["hls-one", "good"], "HLS 候選應保留(AU-008.F6)");
     }
 
     #[test]

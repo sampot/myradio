@@ -27,7 +27,7 @@ use crossbeam_channel::{bounded, Receiver, Sender};
 
 use super::buffer::AudioBuffer;
 use super::decode::{self, Ctrl, DeviceCfg};
-use super::output;
+use super::{hls, output};
 use super::reconnect::Backoff;
 use super::stream::{self, Chunk, SessionEnd, STALL_TIMEOUT};
 use super::stream_err::StreamError;
@@ -394,7 +394,16 @@ impl EngineState {
             let station = station.clone();
             let event_tx = self.event_tx.clone();
             let last_rx_net = last_rx.clone();
-            thread::spawn(move || stream::run(&station, &stop, chunk_tx, event_tx, last_rx_net));
+            if crate::audio::hls::is_hls_url(&station.url) {
+                // AU-008:F5 — HLS 與 ICY 共用同一 Command/Event 協議;
+                // 停止/換台經 stop 旗標(暫停=斷線丟緩衝,AU-001 語義)。
+                thread::spawn(move || {
+                    hls::source::run_station(&station.url, &stop, chunk_tx, &last_rx_net);
+                    let _ = event_tx; // HLS 無 ICY metadata(AU-008.F5 降級顯示)
+                });
+            } else {
+                thread::spawn(move || stream::run(&station, &stop, chunk_tx, event_tx, last_rx_net));
+            }
         }
         {
             let gain = self.gain.clone();

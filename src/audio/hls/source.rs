@@ -7,7 +7,8 @@
 //! 產出的區段位元組(TS/fMP4 原始)於 T13 加入解多工轉換後才與解碼管線
 //! 對接;本模組專注清單/區段生命週期。
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crossbeam_channel::Sender;
@@ -67,6 +68,57 @@ fn backoff(attempt: u32) -> Duration {
 
 /// live 清單刷新無 target duration 時的保守預設。
 const DEFAULT_REFRESH: Duration = Duration::from_secs(5);
+
+/// 抓取活動餵狗包層:成功的清單/區段抓取更新 `last_rx`
+/// (stall watchdog 語義 — HLS 無 ICY 位元組流,心跳改由此餵;失敗不餵)。
+pub struct Heartbeat<F: Fetcher> {
+    pub inner: F,
+    pub last_rx: Arc<AtomicU64>,
+}
+
+impl<F: Fetcher> Fetcher for Heartbeat<F> {
+    fn get_text(&self, url: &str) -> Result<String, StreamError> {
+        let r = self.inner.get_text(url);
+        if r.is_ok() {
+            self.last_rx.store(crate::audio::stream::now_ms(), Ordering::Relaxed);
+        }
+        r
+    }
+    fn get_bytes(&self, url: &str) -> Result<Vec<u8>, StreamError> {
+        let r = self.inner.get_bytes(url);
+        if r.is_ok() {
+            self.last_rx.store(crate::audio::stream::now_ms(), Ordering::Relaxed);
+        }
+        r
+    }
+}
+
+/// 生產入口(引擎用):HttpFetcher + 餵狗 + 可中斷等待。等待以 250ms
+/// 粒度檢查 `stop`,停止/換台不必等完整退避或刷新週期。
+pub fn run_station(playlist_url: &str, stop: &AtomicBool, chunk_tx: Sender<Chunk>, last_rx: &Arc<AtomicU64>) {
+    let fetcher = match HttpFetcher::new() {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = chunk_tx.send(Chunk::End(SessionEnd::Network(e)));
+            return;
+        }
+    };
+    let hb = Heartbeat { inner: fetcher, last_rx: Arc::clone(last_rx) };
+    run(
+        playlist_url,
+        &hb,
+        stop,
+        chunk_tx,
+        &mut |d: Duration| {
+            let step = Duration::from_millis(250);
+            let mut left = d;
+            while left > step && !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(step);
+                left -= step;
+            }
+        },
+    );
+}
 
 /// 執行 HLS 區段來源。永遠恰好送出一個 `Chunk::End`(或接收端已關閉)。
 ///
@@ -599,5 +651,31 @@ mod tests {
         assert!(audio_bytes(&chunks).is_empty());
         assert!(matches!(end_of(&chunks), Some(SessionEnd::Network(StreamError::UnsupportedFormat(_)))));
         assert!(sleeps.is_empty());
+    }
+
+    // spec: AU-008.F5(stall watchdog 心跳:抓取活動更新 last_rx —
+    // HLS 路徑無 ICY 位元組流,心跳改由區段/清單抓取餵狗)
+    #[test]
+    fn heartbeat_fetcher_updates_last_rx() {
+        let last_rx = std::sync::Arc::new(AtomicU64::new(0));
+        let inner = MockFetcher::new();
+        inner.push_playlist(VOD);
+        inner.segment("https://e.com/s1.ts", b"A");
+        inner.segment("https://e.com/s2.ts", b"B");
+        {
+            let hb = Heartbeat { inner, last_rx: std::sync::Arc::clone(&last_rx) };
+            let _ = hb.get_text("https://e.com/i.m3u8").expect("text");
+            assert!(last_rx.load(Ordering::Relaxed) > 0, "get_text 成功須餵狗");
+            let _ = hb.get_bytes("https://e.com/s1.ts").expect("bytes");
+            assert!(last_rx.load(Ordering::Relaxed) > 0, "get_bytes 成功須餵狗");
+        }
+        // 失敗不餵狗(維持 watchdog 語義)
+        let last2 = std::sync::Arc::new(AtomicU64::new(0));
+        let inner2 = MockFetcher::new(); // 無清單 → 500
+        {
+            let hb = Heartbeat { inner: inner2, last_rx: std::sync::Arc::clone(&last2) };
+            assert!(hb.get_text("https://e.com/x.m3u8").is_err());
+            assert_eq!(last2.load(Ordering::Relaxed), 0);
+        }
     }
 }

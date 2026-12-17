@@ -161,9 +161,6 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
                                 let tags: Vec<&str> = t.split(',').take(3).collect();
                                 meta.push(tags.join("/"));
                             }
-                            if s.is_hls() {
-                                meta.push("HLS 暫不支援".into());
-                            }
                             ui.label(RichText::new(s.name.clone()).strong());
                             if !meta.is_empty() {
                                 ui.label(RichText::new(format!("({})", meta.join(" · "))).small().weak());

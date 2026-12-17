@@ -123,6 +123,19 @@ pub fn run(
     let headers = resp.headers();
     log_headers(headers);
 
+    // AU-008.F1:URL 未含 .m3u8 但回應是 HLS 清單 → 轉 HLS 路徑
+    // (source 端重新抓取同一 URL;此回應捨棄不影響)。
+    let is_m3u8 = headers
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(crate::audio::hls::is_m3u8_content_type);
+    if is_m3u8 {
+        tracing::info!("content-type 指出 HLS;切換 HLS 來源");
+        drop(resp);
+        crate::audio::hls::source::run_station(url, stop, chunk_tx, &last_rx);
+        return;
+    }
+
     let metaint = headers
         .get("icy-metaint")
         .and_then(|v| v.to_str().ok())
