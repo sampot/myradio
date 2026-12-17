@@ -83,7 +83,7 @@ fn nav_button(ui: &mut Ui, label: &str) -> egui::Response {
         .into_galley(ui, None, rect.width() - 24.0, egui::FontSelection::default());
     painter.galley(
         egui::pos2(rect.min.x + 20.0, rect.center().y - galley.size().y / 2.0),
-        galley,
+        galley.clone(),
         palette.text_weak,
     );
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
