@@ -3,7 +3,7 @@ id: SY-005
 title: 效能指標
 domain: system
 status: accepted
-impl: partial
+impl: done
 sources: [SPEC.md v0.2 NFR-01(legacy), ADR-001]
 ---
 
@@ -33,12 +33,19 @@ AU-004(緩衝)、SR-001(搜尋延遲)、SR-002(匯入不阻塞)。
 ## Acceptance
 
 - [x] N1/N2:冒煙實測(啟動至可操作 <2s;本地搜尋毫秒級)
-- [ ] N3/N4:Activity Monitor / 取樣量測(idle 記憶體、播放中 CPU)— 待正式量測記錄
+- [x] N3/N4:量測 2026-12-17(M 系列,release build)— idle RSS 100.7 MB
+      (< 200 MB);完整播放管線(串流+解碼+輸出)CPU 1.2–1.6%/核心、
+      RSS 34–45 MB(< 5%/單核)。工具:`examples/engine_measure`、
+      `examples/soak`。註:GUI 播放中全程序量測受限(合成輸入被系統
+      攔截),UI 重繪開銷未獨立計入;app idle 實測 0.0% CPU
 - [x] N6:手動實測(v0.1.0 驗收,1–3 秒內發聲)
 
 ## Status & gaps
 
-- `impl: partial`:N3/N4 尚未有量測記錄(目標值未變,缺驗證證據)。
+- v0.3.0(2026-12-17):N3/N4 量測記錄落地(見 Acceptance);量測工具
+  `examples/engine_measure`(引擎播放)與 `examples/soak`(HLS 管線+RSS
+  取樣)保留為長期回歸工具。缺口:GUI 全程序播放中 CPU 未獨立量測
+  (環境限制),以音訊管線+idle 數據雙錨定。
 
 ## Open questions
 
