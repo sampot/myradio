@@ -224,6 +224,40 @@ fn new_station_from(st: &ExportStation, existing: Option<&Station>) -> NewStatio
     }
 }
 
+/// 摘要 → UI 顯示文字(LI-003.F2/F4)。
+///
+/// 主行「匯入完成:新增 N 筆、跳過重複 M 筆/覆蓋 O 筆、驗證失敗 K 筆」;
+/// 失敗與疑似重複明細各最多列 3 筆,其余以「另有 N 筆」帶過。
+pub fn format_import_summary(s: &ImportSummary) -> String {
+    let mut parts = vec![format!("新增 {} 筆", s.added)];
+    if s.skipped > 0 {
+        parts.push(format!("跳過重複 {} 筆", s.skipped));
+    }
+    if s.overwritten > 0 {
+        parts.push(format!("覆蓋 {} 筆", s.overwritten));
+    }
+    if !s.failed.is_empty() {
+        parts.push(format!("驗證失敗 {} 筆", s.failed.len()));
+    }
+    let mut out = format!("匯入完成:{}", parts.join("、"));
+    for f in s.failed.iter().take(3) {
+        out.push_str(&format!("\n第 {} 筆({}):{}", f.index, f.name, f.reason));
+    }
+    if s.failed.len() > 3 {
+        out.push_str(&format!("\n…另有 {} 筆", s.failed.len() - 3));
+    }
+    if !s.near_dups.is_empty() {
+        out.push_str(&format!("\n疑似重複 {} 筆:", s.near_dups.len()));
+        for n in s.near_dups.iter().take(3) {
+            out.push_str(&format!("\n「{}」≈「{}」({})", n.name, n.existing_name, n.reason));
+        }
+        if s.near_dups.len() > 3 {
+            out.push_str(&format!("\n…另有 {} 筆", s.near_dups.len() - 3));
+        }
+    }
+    out
+}
+
 /// URL 去掉 query/fragment 後的基準形式(LI-003.F4:host+path 比對)。
 fn base_url(url: &str) -> String {
     let n = normalize_url(url);
@@ -765,5 +799,83 @@ mod tests {
         let s = import_from_string(&repo, &file, ImportStrategy::SkipDuplicates).unwrap();
         assert_eq!((s.added, s.skipped), (1, 1));
         assert_eq!(s.near_dups.len(), 0, "跳過與無關筆不應列疑似重複");
+    }
+
+    // --- 摘要格式化(UI 顯示用)— spec: LI-003.F2/F4 ---
+
+    use super::format_import_summary;
+
+    // spec: LI-003.F2(摘要:新增 N 筆、跳過重複 M 筆、驗證失敗 K 筆含原因)
+    #[test]
+    fn summary_format_basic_lines() {
+        let s = ImportSummary {
+            added: 2,
+            skipped: 1,
+            ..Default::default()
+        };
+        let out = format_import_summary(&s);
+        assert!(out.contains("新增 2 筆"), "{out}");
+        assert!(out.contains("跳過重複 1 筆"), "{out}");
+        assert!(!out.contains("覆蓋"), "{out}");
+        assert!(!out.contains("失敗"), "{out}");
+    }
+
+    #[test]
+    fn summary_format_overwrite_wording() {
+        let s = ImportSummary {
+            added: 1,
+            overwritten: 3,
+            ..Default::default()
+        };
+        let out = format_import_summary(&s);
+        assert!(out.contains("新增 1 筆"), "{out}");
+        assert!(out.contains("覆蓋 3 筆"), "{out}");
+        assert!(!out.contains("跳過"), "{out}");
+    }
+
+    #[test]
+    fn summary_format_failures_with_reasons_and_truncation() {
+        let s = ImportSummary {
+            failed: (1..=5)
+                .map(|i| ImportFailure {
+                    index: i,
+                    name: format!("bad{i}"),
+                    reason: format!("原因{i}"),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let out = format_import_summary(&s);
+        assert!(out.contains("驗證失敗 5 筆"), "{out}");
+        assert!(out.contains("第 1 筆"), "{out}");
+        assert!(out.contains("原因1"), "{out}");
+        // 明細最多 3 筆,其餘以「另有 N 筆」帶過
+        assert!(!out.contains("第 4 筆"), "{out}");
+        assert!(out.contains("另有 2 筆"), "{out}");
+    }
+
+    #[test]
+    fn summary_format_near_dups() {
+        let s = ImportSummary {
+            added: 1,
+            near_dups: vec![NearDup {
+                index: 1,
+                name: "新台".into(),
+                existing_name: "既有台".into(),
+                reason: "名稱相同".into(),
+            }],
+            ..Default::default()
+        };
+        let out = format_import_summary(&s);
+        assert!(out.contains("疑似重複 1 筆"), "{out}");
+        assert!(out.contains("新台"), "{out}");
+        assert!(out.contains("既有台"), "{out}");
+        assert!(out.contains("名稱相同"), "{out}");
+    }
+
+    #[test]
+    fn summary_format_zero_counts() {
+        let out = format_import_summary(&ImportSummary::default());
+        assert!(out.contains("新增 0 筆"), "{out}");
     }
 }
