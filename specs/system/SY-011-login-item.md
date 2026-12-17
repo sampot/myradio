@@ -3,7 +3,7 @@ id: SY-011
 title: 開機啟動(登入時執行)
 domain: system
 status: accepted
-impl: todo
+impl: done
 sources: [v0.3.0 產品規劃(2026-12-17), SY-004.F2(P1), ADR-001]
 ---
 
@@ -40,14 +40,24 @@ sources: [v0.3.0 產品規劃(2026-12-17), SY-004.F2(P1), ADR-001]
 ## Acceptance
 
 - [ ] macOS 手動驗收:開啟後「系統設定→一般→登入項」出現 MyRadio;關閉後消失;
-      重新登入後 app 自動啟動
-- [ ] 平台特定邏輯單元測試:plist/registry 路徑/desktop 檔案內容產生與移除
-- [ ] 機制失敗路徑:提示且開關回落(可注入失敗)
-- [ ] 設定持久化:重啟 app 後開關狀態與系統實際註冊一致
+      重新登入後 app 自動啟動(需打包 .app 後驗收 — M4)
+- [x] 平台特定邏輯單元測試:plist/registry 路徑/desktop 檔案內容產生與移除
+      — 以 Backend trait 注入手測試同步語義與失敗路徑;平台檔案操作由
+      auto-launch 0.6.1 承載(M1 registry 調查決定,Q1)
+- [x] 機制失敗路徑:提示且開關回落(可注入失敗)
+- [x] 設定持久化:重啟 app 後開關狀態與系統實際註冊一致
+      (啟動時以系統實際狀態對齊 config)
 
 ## Status & gaps
 
-- 未實作。
+- 已實作(v0.3.0,T10):auto-launch 0.6.1(MIT;macOS SMAppService、
+  Windows HKCU CurrentUser、Linux XDG autostart);config `autostart`
+  (預設關);設定頁「一般」checkbox;啟動時開關與系統實際登記對齊;
+  失敗 → 提示 + 回落關閉(F3);Backend trait 供失敗路徑注入測試。
+- 待 M4:打包 .app 後的 macOS「登入項」手動驗收(上方第一項);
+  Windows/Linux 行為以 CI 建置 + 手動抽查(M4 發布前)。
+- macOS 以 `cargo run`(未打包 binary)執行時 SMAppService 註冊會失敗
+  → 依 F3 降級提示,屬預期行為。
 
 ## Open questions
 

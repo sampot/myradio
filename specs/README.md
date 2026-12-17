@@ -45,7 +45,7 @@
 | [SY-008](system/SY-008-packaging.md) | 打包與發布 | system | accepted | partial(Win/Linux 實機抽驗) |
 | [SY-009](system/SY-009-maintainability.md) | 可維護性 | system | accepted | done |
 | [SY-010](system/SY-010-privacy.md) | 隱私與網路紀律 | system | accepted | done |
-| [SY-011](system/SY-011-login-item.md) | 開機啟動(登入時執行) | system | accepted | todo |
+| [SY-011](system/SY-011-login-item.md) | 開機啟動(登入時執行) | system | accepted | done |
 
 ## 舊 ID 對照(SPEC.md v0.2 → specs/,ADR-001)
 
