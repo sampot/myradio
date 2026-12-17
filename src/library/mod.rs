@@ -4,6 +4,7 @@
 //! `repo` exposes the typed CRUD/favorite/history API used by the UI.
 
 pub mod db;
+pub mod normalize;
 pub mod repo;
 
 #[allow(unused_imports)] // AddError/NewStation: used by the station editor (T1.19)
