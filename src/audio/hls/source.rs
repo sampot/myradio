@@ -99,12 +99,39 @@ pub fn run(
 
     let mut next_seq: u64 = 0; // 下一待輸出區段的序號(絕對)
     let mut is_vod = playlist.is_vod;
+    // fMP4(AU-008.F4):EXT-X-MAP init section 快取,串接在首個 media 區段前。
+    let mut init_pending: Option<Vec<u8>> = None;
+    let mut init_done = false;
 
     loop {
         // 不支援的標記:F7 加密、BYTERANGE(明確錯誤、不重試)。
         if let Err(e) = check_unsupported(&playlist) {
             let _ = chunk_tx.send(Chunk::End(SessionEnd::Network(e)));
             return;
+        }
+
+        // fMP4:init 取得一次(每 playlist window 同款;discontinuity 換 map
+        // 為邊緣案例,本版本以首份為準)。
+        if playlist.has_map && !init_done {
+            let uri = match playlist.map_uri.clone() {
+                Some(u) => u,
+                None => {
+                    let _ = chunk_tx.send(Chunk::End(SessionEnd::Network(StreamError::unsupported(
+                        "EXT-X-MAP 缺少 URI",
+                    ))));
+                    return;
+                }
+            };
+            match with_retry(|| fetcher.get_bytes(&uri), stop, sleep) {
+                Ok(bytes) => {
+                    init_pending = Some(bytes);
+                    init_done = true;
+                }
+                Err(e) => {
+                    let _ = chunk_tx.send(Chunk::End(classify_end(e, stop)));
+                    return;
+                }
+            }
         }
 
         // --- 輸出目前視窗的新區段 ---
@@ -129,11 +156,21 @@ pub fn run(
             let payload = match segment_payload(&bytes) {
                 Ok(p) => p,
                 Err(e) => {
-                    // 區段內容損壞/無法解多工:可重試分類(重連自 live .edge
+                    // 區段內容損壞/無法解多工:可重試分類(重連自 live edge
                     // 續播;永久損壞則重連亦窮盡收束)。
                     let _ = chunk_tx.send(Chunk::End(classify_end(e, stop)));
                     return;
                 }
+            };
+            // fMP4:init 串接在首個 media 區段前(僅一次)。
+            let payload = match init_pending.take() {
+                Some(init) => {
+                    let mut v = Vec::with_capacity(init.len() + payload.len());
+                    v.extend_from_slice(&init);
+                    v.extend_from_slice(&payload);
+                    v
+                }
+                None => payload,
             };
             if chunk_tx.send(Chunk::Audio(payload)).is_err() {
                 return; // 引擎已拆
@@ -533,5 +570,34 @@ mod tests {
         let audio = audio_bytes(&chunks);
         assert_eq!(audio[0], b"\x00\x00\x00\x20ftypisom");
         assert_eq!(audio[1], b"BBB");
+    }
+
+    // spec: AU-008.F4(fMP4:EXT-X-MAP init 串接在首段之前;後續段原樣)
+    #[test]
+    fn fmp4_init_prepended_once() {
+        let pl = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MAP:URI=\"init.mp4\"\n\
+            #EXTINF:4.0,\ns1.m4s\n#EXTINF:4.0,\ns2.m4s\n#EXT-X-ENDLIST\n";
+        let f = MockFetcher::new();
+        f.push_playlist(pl);
+        f.segment("https://e.com/init.mp4", b"INIT");
+        f.segment("https://e.com/s1.m4s", b"MOOF1");
+        f.segment("https://e.com/s2.m4s", b"MOOF2");
+        let (chunks, _) = drive(&f, "https://e.com/i.m3u8", &AtomicBool::new(false));
+        let audio = audio_bytes(&chunks);
+        assert_eq!(audio, vec![b"INITMOOF1".to_vec(), b"MOOF2".to_vec()]);
+        assert!(matches!(end_of(&chunks), Some(SessionEnd::StreamEnded)));
+    }
+
+    // spec: AU-008.F4(EXT-X-MAP 缺 URI → 明確錯誤,不無聲失敗)
+    #[test]
+    fn fmp4_map_without_uri_unsupported() {
+        let pl = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MAP:BYTERANGE=\"1@0\"\n\
+            #EXTINF:4.0,\ns1.m4s\n#EXT-X-ENDLIST\n";
+        let f = MockFetcher::new();
+        f.push_playlist(pl);
+        let (chunks, sleeps) = drive(&f, "https://e.com/i.m3u8", &AtomicBool::new(false));
+        assert!(audio_bytes(&chunks).is_empty());
+        assert!(matches!(end_of(&chunks), Some(SessionEnd::Network(StreamError::UnsupportedFormat(_)))));
+        assert!(sleeps.is_empty());
     }
 }

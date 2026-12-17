@@ -51,4 +51,48 @@ mod tests {
         assert!(!is_m3u8_content_type("audio/mpeg"));
         assert!(!is_m3u8_content_type("video/mp2t"));
     }
+
+    // spec: AU-008.F4(init section + media section 串接於主線 registry 可解 —
+    // 主線前提驗證;fixture 為 ffmpeg 分段 MP4,切於第一個 moof 邊界)
+    #[test]
+    fn fmp4_init_plus_media_decodes() {
+        use crate::audio::codec_registry::codec_registry;
+        use symphonia::core::codecs::audio::AudioDecoderOptions;
+        use symphonia::core::codecs::CodecParameters;
+        use symphonia::core::formats::{FormatOptions, TrackType};
+        use symphonia::core::formats::probe::Hint;
+        use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlySource};
+        use symphonia::core::meta::MetadataOptions;
+
+        let fx = |name: &str| {
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(name)
+        };
+        let mut payload = std::fs::read(fx("tone_fmp4_init.mp4")).expect("init fixture");
+        payload.extend_from_slice(&std::fs::read(fx("tone_fmp4_media.mp4")).expect("media fixture"));
+
+        let mss = MediaSourceStream::new(
+            Box::new(ReadOnlySource::new(std::io::Cursor::new(payload))),
+            MediaSourceStreamOptions::default(),
+        );
+        let mut fmt = symphonia::default::get_probe()
+            .probe(&Hint::new(), mss, FormatOptions::default(), MetadataOptions::default())
+            .expect("fMP4 串接探測");
+        let track = fmt.default_track(TrackType::Audio).expect("音軌");
+        let acp = match track.codec_params.clone() {
+            Some(CodecParameters::Audio(a)) => a,
+            other => panic!("非音訊參數:{other:?}"),
+        };
+        let mut dec = codec_registry()
+            .make_audio_decoder(&acp, &AudioDecoderOptions::default())
+            .expect("解碼器");
+        let mut samples: u64 = 0;
+        while let Ok(Some(p)) = fmt.next_packet() {
+            if let Ok(buf) = dec.decode(&p) {
+                samples += buf.samples_interleaved() as u64;
+            }
+        }
+        assert!(samples > 0, "fMP4 init+media 串接應產出取樣");
+    }
 }
