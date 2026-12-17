@@ -27,6 +27,9 @@ rfd = "0.18.0"
 
 # Audio pipeline (validated in M0 spike)
 symphonia = { version = "0.6.1", features = ["mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav"] }
+# AU-009(ADR-002):HE-AAC/AAC+ 與 Opus。皆非 GPL、靜態編入、無執行期外部程式。
+symphonia-adapter-fdk-aac = "0.2"
+symphonia-adapter-libopus = "0.3"
 cpal = "0.18.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "blocking", "query", "json"] }
 crossbeam-channel = "0.5.17"

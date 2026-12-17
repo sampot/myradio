@@ -9,6 +9,7 @@
 //! buffer-gate → output → monitor (watermarks/stall) → reconnect-or-error.
 
 pub mod buffer;
+pub mod codec_registry;
 pub mod decode;
 pub mod engine;
 pub mod icy;
