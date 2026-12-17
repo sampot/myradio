@@ -76,7 +76,7 @@ Requirements covered by this plan:
 - [x] T3 (UI-006.F2/F4) 清單列卡片化(pill badge、hover、左豎條)+ 空狀態
 - [x] T4 (UI-007.F1–F4, N1–N2) 封面系統:磁碟/行程快取、背景下載、
       字母頭像 fallback(image 依赖由 dev 提升為運行時;清單列已接)
-- [ ] T5 (UI-002.F4 + UI-006.F5) 播放列新版面 + LIVE 徽章 + 等化器
+- [x] T5 (UI-002.F4 + UI-006.F5) 播放列新版面 + LIVE 徽章 + 等化器
 - [ ] T6 (UI-006.F1) 搜尋面板/設定/編輯器套用 tokens
 - [ ] T7 write-back:各 spec `impl`、Acceptance 勾選、Status & gaps、
       specs/README 索引狀態

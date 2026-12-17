@@ -1313,66 +1313,38 @@ impl MyRadioApp {
 
     // --- drawing helpers shared by ui/* ---
 
-    /// Header line: state indicator + now-playing text (FR-06).
-    ///
-    /// Long titles scroll as a marquee (T2.6); when no ICY metadata has
-    /// arrived the station name plus known codec/bitrate is shown (T2.7).
-    pub fn draw_now_playing(&mut self, ui: &mut Ui, ctx: &egui::Context) {
-        use egui::{Color32, RichText};
-        let (icon, text, color): (&str, String, Color32) = match &self.state {
-            PlayerState::Stopped => ("⏹", "停止".into(), Color32::GRAY),
-            PlayerState::Buffering => ("◌", "緩衝中…".into(), Color32::from_rgb(89, 140, 242)),
-            PlayerState::Playing => ("▶", "播放中".into(), Color32::from_rgb(77, 191, 89)),
-            PlayerState::Paused => ("⏸", "暫停".into(), Color32::GRAY),
-            PlayerState::Reconnecting { attempt } => (
-                "↻",
-                format!("重連中(第 {attempt} 次)"),
-                Color32::from_rgb(242, 153, 38),
-            ),
-            PlayerState::Error { message, .. } => ("⚠", message.clone(), Color32::from_rgb(230, 77, 64)),
-        };
-        ui.horizontal(|ui| {
-            // Triple encoding (SPEC §6.4): icon + text + color.
-            ui.colored_label(color, RichText::new(format!("{icon} {text}")).strong());
-            if matches!(self.state, PlayerState::Error { retryable: true, .. })
-                && ui.small_button("重試").clicked()
-            {
-                self.engine.send(Command::Retry);
-            }
-        });
-        ui.separator();
-
-        // --- now-playing line ---
-        let line = self.now_playing_line();
-        let available = ui.available_width();
-        // Theme-aware gray (T3.2 contrast: readable on both light/dark).
-        let text_color = ctx.global_style().visuals.weak_text_color();
-        let font_id = egui::FontId::proportional(14.0);
-        let galley = ctx.fonts_mut(|f| f.layout_no_wrap(line.clone(), font_id, text_color));
-        let text_w = galley.size().x;
-
-        if text_w <= available {
-            let pos = ui.cursor().min;
-            ui.advance_cursor_after_rect(egui::Rect::from_min_size(pos, galley.size()));
-            ui.painter().galley(pos, galley, text_color);
-        } else {
-            // Marquee (T2.6): scroll right→left, clipping to the panel.
-            const SPEED: f32 = 40.0; // points/second
-            const GAP: f32 = 60.0; // pause between passes
-            if self.marquee_text != line {
-                self.marquee_text = line.clone();
-                self.marquee_offset = 0.0;
-            }
-            let rect = ui.available_rect_before_wrap();
-            ui.allocate_rect(rect, egui::Sense::hover());
-            let dt = ctx.input(|i| i.unstable_dt).min(0.1);
-            let cycle = text_w + available + GAP;
-            self.marquee_offset = (self.marquee_offset + dt * SPEED) % cycle;
-            let x = rect.max.x - self.marquee_offset;
-            let painter = ui.painter().with_clip_rect(rect);
-            painter.galley(egui::pos2(x, rect.min.y), galley, text_color);
-            ctx.request_repaint();
+    /// 播放列兩行文字(UI-002.F4):(電台名稱, metadata 或 codec/位元率
+    /// 摘要)。停止時名稱欄為「未在播放」。
+    pub fn player_titles(&self) -> (String, String) {
+        let Some(s) = &self.now_playing else { return ("未在播放".into(), String::new()) };
+        if let Some(track) = &self.metadata {
+            return (s.name.clone(), track.clone());
         }
+        // No track yet: enrich with codec/bitrate. Probe result (AU-009.F4)
+        // wins over library metadata — it reflects the actual stream.
+        match self.stations.iter().find(|x| x.id == s.id) {
+            Some(lib) => {
+                let codec = self.codec_now.as_deref().or(lib.codec.as_deref());
+                (s.name.clone(), crate::ui::station_list::codec_badge(codec, lib.bitrate))
+            }
+            None => (s.name.clone(), String::new()),
+        }
+    }
+
+    /// Marquee 水平偏移(UI-002.F2):更新捲動偏移並請求重繪,回傳相对
+    /// 裁切區左緣的 x。`line` 变更時重置。
+    pub fn marquee_x(&mut self, line: &str, text_w: f32, avail: f32) -> f32 {
+        const SPEED: f32 = 40.0; // points/second
+        const GAP: f32 = 60.0; // pause between passes
+        if self.marquee_text != line {
+            self.marquee_text = line.to_string();
+            self.marquee_offset = 0.0;
+        }
+        let dt = self.ctx.input(|i| i.unstable_dt).min(0.1);
+        let cycle = text_w + avail + GAP;
+        self.marquee_offset = (self.marquee_offset + dt * SPEED) % cycle;
+        self.ctx.request_repaint();
+        avail - self.marquee_offset
     }
 
     /// "Station — Track" when metadata is known; otherwise the degraded
@@ -1413,11 +1385,13 @@ impl App for MyRadioApp {
 
         // Keep repainting while the engine may push events (live states), a
         // search worker may deliver results, or the mirror db is syncing.
+        // 節流 ≤30fps(UI-006.N1):播放中等化器動畫的重繪上限;互動事件
+        // (滑鼠/鍵盤)仍即時觸發重繪,不受此影響。
         if self.state.is_active()
             || self.search.status == SearchStatus::Searching
             || self.rb_sync.status.is_busy()
         {
-            ctx.request_repaint();
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }
     }
 

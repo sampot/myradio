@@ -95,19 +95,22 @@ fn draw_row(app: &mut MyRadioApp, ui: &mut Ui, s: &crate::library::Station) {
     );
     crate::ui::covers::paint_cover(ui, cover_rect, cover.as_ref(), &s.name);
 
-    // ★ 收藏切換(列右側;列後配置 → 點擊優先於列)。
+    // ★ 收藏切換(列右側;列後配置 → 點擊優先於列)。未收藏時僅 hover
+    // 顯現(UI-006.F5);已收藏恆显。
     let star_center = egui::pos2(row_rect.max.x - 26.0, row_rect.center().y);
     let star_rect = egui::Rect::from_center_size(star_center, egui::vec2(28.0, 28.0));
     let star_id = ui.auto_id_with(("fav", s.id));
     let star_resp = ui.interact(star_rect, star_id, egui::Sense::click());
-    let star = if s.is_favorite { "★" } else { "☆" };
-    painter.text(
-        star_center,
-        egui::Align2::CENTER_CENTER,
-        star,
-        egui::FontId::proportional(15.0),
-        FAVORITE_GOLD,
-    );
+    if s.is_favorite || resp.hovered() || star_resp.hovered() {
+        let star = if s.is_favorite { "★" } else { "☆" };
+        painter.text(
+            star_center,
+            egui::Align2::CENTER_CENTER,
+            star,
+            egui::FontId::proportional(15.0),
+            FAVORITE_GOLD,
+        );
+    }
     if star_resp.clicked() {
         app.toggle_favorite(s.id, !s.is_favorite);
     }
