@@ -37,7 +37,7 @@
 ┌──────────────────── 音訊執行緒(單一)─────────────┴──────────────────────┐
 │  stream.rs   reqwest 連線 → 讀 Icy-Meta-Interval → 剝離 metadata 區塊   │
 │  hls/        m3u8 解析 + 區段來源 + TS 解多工 → ES(v0.3.0,AU-008)     │
-│  decode.rs   自建 registry(FDK/Opus)解碼 → f32 PCM(套用音量增益)     │
+│  decode.rs   自建 registry(FDK/Opus)解碼 → f32 PCM(原始取樣)       │
 │  buffer.rs   有界 ring buffer(上限 ~30s;高水位丟棄舊資料)             │
 │  output.rs   cpal OutputStream 拉取播放;背壓處理                        │
 │  reconnect   指數退避狀態機                                              │
@@ -207,8 +207,8 @@ CREATE TABLE rb_meta (
    - 累計 N bytes 音訊 → 讀 1 byte 長度前綴 L → 讀 L bytes metadata 文字(`'StreamTitle=...;')→ 解析 `StreamTitle` → 發 `Event::Metadata`。
    - 音訊 bytes → 解碼器。
 4. 無 `ICY-Meta-Interval`:跳過剝離,直接解碼(FR-06 降級行為)。
-5. 解碼:symphonia 由 bytes 流建立 demuxer/decoder(non-seekable;MP3 與 AAC-ADTS 皆為 frame-based,可行);輸出 f32 PCM → 套用增益 → 寫入有界 buffer。
-6. 輸出:cpal `OutputStream` 自 buffer 拉取;buffer 高水位(> 30s)丟棄最舊資料(live radio 可容忍);低水位(< 2s)進入「緩衝中」狀態。
+5. 解碼:symphonia 由 bytes 流建立 demuxer/decoder(non-seekable;MP3 與 AAC-ADTS 皆為 frame-based,可行);輸出 f32 PCM → 寫入有界 buffer(原始取樣,增益留待輸出端)。
+6. 輸出:cpal `OutputStream` 自 buffer 拉取並即時套用最新音量增益(AU-002:每個輸出區塊讀取,變更 ≤100 ms 生效、與緩衝水位無關);buffer 高水位(> 30s)丟棄最舊資料(live radio 可容忍);低水位(< 2s)進入「緩衝中」狀態。
 7. 錯誤/串流終了 → 重連狀態機(FR-04);重連成功後清空 buffer 重新緩衝。
 
 ---

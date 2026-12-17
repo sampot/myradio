@@ -345,7 +345,10 @@ impl EngineState {
             return Ok(false);
         }
         let underruns = Arc::new(AtomicU64::new(0));
-        let s = output::start_stream(sess.device.0, sess.device.1, sess.buffer.clone(), underruns)?;
+        // Gain is applied at the output stage (AU-002.F1/N1): the buffer holds
+        // raw samples, so volume/mute changes are audible within one output
+        // block regardless of buffer level.
+        let s = output::start_stream(sess.device.0, sess.device.1, sess.buffer.clone(), self.gain.clone(), underruns)?;
         sess.stream = Some(s);
         self.phase = Phase::Running;
         self.backoff.reset(); // a successful start ends the retry cycle
@@ -406,9 +409,8 @@ impl EngineState {
             }
         }
         {
-            let gain = self.gain.clone();
             let buffer = buffer.clone();
-            thread::spawn(move || decode::run(chunk_rx, ctrl_tx, devcfg_rx, gain, buffer));
+            thread::spawn(move || decode::run(chunk_rx, ctrl_tx, devcfg_rx, buffer));
         }
 
         self.session = Some(Session {

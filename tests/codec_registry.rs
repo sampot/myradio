@@ -177,7 +177,7 @@ fn run_bytes(bytes: Vec<u8>) -> (u32, usize, usize) {
     }
     drop(chunk_tx);
     let buf2 = Arc::clone(&buffer);
-    std::thread::spawn(move || run(chunk_rx, ctrl_tx, devcfg_rx, myradio::audio::gain_from(100, false), buf2));
+    std::thread::spawn(move || run(chunk_rx, ctrl_tx, devcfg_rx, buf2));
 
     let ready = match ctrl_rx.recv_timeout(std::time::Duration::from_secs(20)) {
         Ok(Ctrl::Ready { rate, ch, .. }) => (rate, ch),

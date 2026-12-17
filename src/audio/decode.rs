@@ -2,9 +2,11 @@
 //! the device format (rate/channels) and feed the shared [`AudioBuffer`].
 //!
 //! Ported from the validated M0 spike (`spike/src/decode.rs`) with these
-//! product changes: volume/mute is applied from a shared atomic gain, errors
-//! are classified into [`StreamError`], and progress is reported via `Ctrl`
-//! events instead of stderr.
+//! product changes: errors are classified into [`StreamError`], and progress
+//! is reported via `Ctrl` events instead of stderr. The buffer holds *raw*
+//! samples — volume/mute gain is applied at the output stage
+//! ([`super::output::pull_with_gain`], AU-002.F1/N1) so changes take effect
+//! within one output block regardless of buffer level.
 
 use std::io::{self, Read};
 use std::sync::{Arc, Mutex};
@@ -23,7 +25,6 @@ use crate::audio::codec_registry::codec_registry;
 use crate::audio::loopcheck::LoopDetector;
 use crate::audio::stream::{Chunk, SessionEnd};
 use crate::audio::stream_err::StreamError;
-use crate::audio::{read_gain, GainRef};
 
 /// Decode thread → engine.
 #[derive(Debug)]
@@ -225,7 +226,6 @@ pub fn run(
     chunk_rx: Receiver<Chunk>,
     ctrl_tx: Sender<Ctrl>,
     devcfg_rx: Receiver<DeviceCfg>,
-    gain: GainRef,
     buffer: Arc<AudioBuffer>,
 ) {
     let end_slot: Arc<Mutex<Option<SessionEnd>>> = Arc::new(Mutex::new(None));
@@ -348,17 +348,11 @@ pub fn run(
                         buf.copy_to_slice_interleaved(decoded.as_mut_slice());
 
                         conv.push(&decoded);
-                        let g = read_gain(&gain);
                         loop {
                             converted.clear();
                             let produced = conv.drain(&mut converted, 4096);
                             if produced == 0 {
                                 break;
-                            }
-                            if g != 1.0 {
-                                for s in converted.iter_mut() {
-                                    *s *= g;
-                                }
                             }
                             // AU-008.F3:高水位節流 — 供給快於消費時暫緩
                             // (HLS 區段以網路速度送達,遠快於實時;不節流
@@ -459,15 +453,6 @@ mod tests {
         assert!(c.drain(&mut out, 100) > 0);
     }
 
-    #[test]
-    fn gain_applied_in_run_loop() {
-        // Unit-level check of the gain math used by the decode loop.
-        let gain = crate::audio::gain_from(50, false);
-        assert!((read_gain(&gain) - 0.5).abs() < 1e-6);
-        let muted = crate::audio::gain_from(50, true);
-        assert_eq!(read_gain(&muted), 0.0);
-    }
-
     // --- run() e2e(fixture 位元組餵入,無網路;AU-009)---
 
     fn fixture_path(name: &str) -> std::path::PathBuf {
@@ -488,9 +473,8 @@ mod tests {
             chunk_tx.send(Chunk::Audio(c.to_vec())).unwrap();
         }
         drop(chunk_tx); // 通道斷開 = EOF
-        let gain = crate::audio::gain_from(100, false);
         let buf_for_thread = Arc::clone(&buffer);
-        std::thread::spawn(move || run(chunk_rx, ctrl_tx, devcfg_rx, gain, buf_for_thread));
+        std::thread::spawn(move || run(chunk_rx, ctrl_tx, devcfg_rx, buf_for_thread));
 
         let ready = match ctrl_rx.recv_timeout(std::time::Duration::from_secs(10)) {
             Ok(Ctrl::Ready { rate, ch, .. }) => (rate, ch),

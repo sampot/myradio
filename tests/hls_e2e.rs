@@ -26,7 +26,7 @@ fn pipeline_e2e(playlist_url: &str, env_key: &str) -> (u32, usize) {
 
     let buf2 = Arc::clone(&buffer);
     std::thread::spawn(move || {
-        decode_run(chunk_rx, ctrl_tx, devcfg_rx, myradio::audio::gain_from(100, false), buf2)
+        decode_run(chunk_rx, ctrl_tx, devcfg_rx, buf2)
     });
     let stop2 = Arc::clone(&stop);
     std::thread::spawn(move || {

@@ -66,7 +66,7 @@ fn decode_throttles_at_high_watermark() {
 
     let buf2 = Arc::clone(&buffer);
     std::thread::spawn(move || {
-        decode_run(chunk_rx, ctrl_tx, devcfg_rx, myradio::audio::gain_from(100, false), buf2)
+        decode_run(chunk_rx, ctrl_tx, devcfg_rx, buf2)
     });
 
     // 主執行緒:Ready → DeviceCfg;等 Ended(節流生效時總時長 ≈ 音訊長度)。
