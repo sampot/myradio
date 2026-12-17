@@ -86,6 +86,15 @@ fn draw_row(app: &mut MyRadioApp, ui: &mut Ui, s: &crate::library::Station) {
         painter.rect_filled(bar, egui::CornerRadius::same(2), theme::effective_accent(""));
     }
 
+    // 封面(UI-007.F1):36px,左緣;無 texture 時繪字母頭像 fallback。
+    app.ensure_cover(s);
+    let cover = app.cover_store.get(s.id);
+    let cover_rect = egui::Rect::from_min_size(
+        egui::pos2(row_rect.min.x + 10.0, row_rect.center().y - 18.0),
+        egui::vec2(36.0, 36.0),
+    );
+    crate::ui::covers::paint_cover(ui, cover_rect, cover.as_ref(), &s.name);
+
     // ★ 收藏切換(列右側;列後配置 → 點擊優先於列)。
     let star_center = egui::pos2(row_rect.max.x - 26.0, row_rect.center().y);
     let star_rect = egui::Rect::from_center_size(star_center, egui::vec2(28.0, 28.0));
@@ -110,8 +119,8 @@ fn draw_row(app: &mut MyRadioApp, ui: &mut Ui, s: &crate::library::Station) {
         p.text
     };
     let name_galley = WidgetText::from(RichText::new(&s.name).color(name_color))
-        .into_galley(ui, None, row_rect.width() - 120.0, egui::FontSelection::default());
-    let name_pos = egui::pos2(row_rect.min.x + 18.0, row_rect.center().y - name_galley.size().y / 2.0);
+        .into_galley(ui, None, row_rect.width() - 160.0, egui::FontSelection::default());
+    let name_pos = egui::pos2(row_rect.min.x + 56.0, row_rect.center().y - name_galley.size().y / 2.0);
     painter.galley(name_pos, name_galley.clone(), name_color);
 
     // codec/位元率 pill badge(名稱右側,描邊圓角)。

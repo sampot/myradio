@@ -14,10 +14,10 @@ name = "myradio"
 path = "src/main.rs"
 
 [dev-dependencies]
-# Icon asset generator (examples/gen_icons.rs) only.
-image = { version = "0.25", default-features = false, features = ["png", "ico"] }
 
 [dependencies]
+# 封面解碼(UI-007:favicon png/ico;原為 icon 產生器 dev 依赖,提升為運行時)
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
 # UI
 eframe = { version = "0.38.1", features = ["glow"] }
 egui = "0.38.1"

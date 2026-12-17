@@ -5,6 +5,7 @@
 //! - [`player_bar`]: transport + volume (T1.17)
 //! - [`station_editor`]: add/edit dialog (T1.18)
 
+pub mod covers;
 pub mod nav;
 pub mod player_bar;
 pub mod search_panel;

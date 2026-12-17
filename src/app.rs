@@ -162,6 +162,12 @@ pub struct MyRadioApp {
     /// 防止在「全部來源都壞」之間抖動)。
     heal_tried: std::collections::HashSet<i64>,
 
+    // --- 電台封面(UI-007)---
+    /// 行程內 texture LRU + 請求狀態。
+    pub cover_store: crate::ui::covers::CoverStore,
+    /// 常駐背景下載 worker(UI-007.F4)。
+    cover_worker: crate::ui::covers::CoverWorker,
+
     // --- history bookkeeping (FR-02) ---
     /// (station_id, history_row_id) of the currently open play_history row.
     open_history: Option<(i64, i64)>,
@@ -334,6 +340,8 @@ impl MyRadioApp {
             heal_tx,
             heal_rx,
             heal_tried: std::collections::HashSet::new(),
+            cover_store: Default::default(),
+            cover_worker: crate::ui::covers::CoverWorker::spawn(),
             settings: SettingsState::default(),
             import_strategy: portable::ImportStrategy::default(),
             portable_msg: None,
@@ -1013,6 +1021,7 @@ impl MyRadioApp {
         self.poll_search();
         self.poll_heal();
         self.poll_rb_sync();
+        self.poll_covers();
         for ev in self.engine.poll_events() {
             match ev {
                 Event::State(s) => {
@@ -1137,6 +1146,61 @@ impl MyRadioApp {
                 }
             }
         }
+    }
+
+    /// 輪詢封面背景下載結果(UI-007.F4):解碼入 texture 快取並請求重繪。
+    fn poll_covers(&mut self) {
+        use crate::ui::covers;
+        let mut got = false;
+        for outcome in self.cover_worker.poll() {
+            match outcome.bytes.and_then(|b| covers::decode_cover(&b, covers::COVER_PX)) {
+                Some(mut img) => {
+                    covers::round_corners(&mut img, 8.0);
+                    let handle = self.ctx.load_texture(
+                        format!("cover_{}", outcome.id),
+                        img,
+                        egui::TextureOptions::default(),
+                    );
+                    self.cover_store.insert(outcome.id, handle);
+                    got = true;
+                }
+                None => self.cover_store.finish_failed(outcome.id),
+            }
+        }
+        if got {
+            self.ctx.request_repaint();
+        }
+    }
+
+    /// 確保電台有封面(UI-007.F1–F3):磁碟快取命中直接解碼;無 favicon
+    /// 或已失敗 → 標記不再重試;否則排入背景下載(不阻塞 UI,F4)。
+    pub fn ensure_cover(&mut self, s: &Station) {
+        use crate::ui::covers;
+        if !self.cover_store.needs_fetch(s.id) {
+            return;
+        }
+        let Some(url) = s.favicon.as_deref().map(str::trim).filter(|u| !u.is_empty()) else {
+            self.cover_store.mark_none(s.id);
+            return;
+        };
+        // 磁碟快取命中:本地小檔讀取,同步解碼可接受(UI-007.F2)。
+        if let Some(dir) = covers::cache_dir() {
+            if let Some(bytes) = covers::load_cached(&dir, &covers::cache_key(url)) {
+                match covers::decode_cover(&bytes, covers::COVER_PX) {
+                    Some(mut img) => {
+                        covers::round_corners(&mut img, 8.0);
+                        let handle = self
+                            .ctx
+                            .load_texture(format!("cover_{}", s.id), img, egui::TextureOptions::default());
+                        self.cover_store.insert(s.id, handle);
+                    }
+                    None => self.cover_store.mark_none(s.id),
+                }
+                return;
+            }
+        }
+        self.cover_store.mark_inflight(s.id);
+        self.cover_worker.request(covers::CoverRequest { id: s.id, url: url.to_string() });
     }
 
     /// 套用自癒:更新 DB 的播放 URL(候選 uuid 未被佔用一併更新),
