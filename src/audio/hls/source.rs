@@ -126,7 +126,16 @@ pub fn run(
                     return;
                 }
             };
-            if chunk_tx.send(Chunk::Audio(bytes)).is_err() {
+            let payload = match segment_payload(&bytes) {
+                Ok(p) => p,
+                Err(e) => {
+                    // 區段內容損壞/無法解多工:可重試分類(重連自 live .edge
+                    // 續播;永久損壞則重連亦窮盡收束)。
+                    let _ = chunk_tx.send(Chunk::End(classify_end(e, stop)));
+                    return;
+                }
+            };
+            if chunk_tx.send(Chunk::Audio(payload)).is_err() {
                 return; // 引擎已拆
             }
             next_seq = seq + 1;
@@ -167,6 +176,21 @@ fn check_unsupported(pl: &crate::audio::hls::playlist::MediaPlaylist) -> Result<
         return Err(StreamError::unsupported("EXT-X-BYTERANGE 區段不支援"));
     }
     Ok(())
+}
+
+/// 區段位元組轉換(AU-008.F3):TS 區段解多工成 ES;其餘原樣通過
+/// (fMP4 init 串接見 T14)。
+fn segment_payload(bytes: &[u8]) -> Result<Vec<u8>, StreamError> {
+    if looks_like_ts(bytes) {
+        crate::audio::hls::demux::demux_audio(bytes).map(|a| a.es).map_err(StreamError::other)
+    } else {
+        Ok(bytes.to_vec())
+    }
+}
+
+/// TS 研判:0x47 sync + 188-byte 對齊(lenient:短於兩封包不判 TS)。
+fn looks_like_ts(bytes: &[u8]) -> bool {
+    bytes.first() == Some(&0x47) && bytes.len() >= 2 * 188 && bytes.len().is_multiple_of(188)
 }
 
 /// stop 已設 → Stopped(引擎主動拆);否則保留網路錯誤分類。
@@ -471,5 +495,43 @@ mod tests {
         assert!(audio_bytes(&chunks).is_empty());
         assert!(matches!(end_of(&chunks), Some(SessionEnd::Network(StreamError::UnsupportedFormat(_)))));
         assert!(sleeps.is_empty());
+    }
+
+    fn fixture(name: &str) -> std::path::PathBuf {
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name)
+    }
+
+    // spec: AU-008.F3(TS 區段解多工產品化:來源輸出 ADTS ES、非原始 TS)
+    #[test]
+    fn ts_segment_demuxed_to_es() {
+        let ts_bytes = std::fs::read(fixture("tone_aac.ts")).expect("fixture");
+        let f = MockFetcher::new();
+        f.push_playlist(VOD);
+        f.segment("https://e.com/s1.ts", &ts_bytes);
+        f.segment("https://e.com/s2.ts", b"BBB"); // 非 TS → 原樣
+        let (chunks, _) = drive(&f, "https://e.com/i.m3u8", &AtomicBool::new(false));
+        let audio = audio_bytes(&chunks);
+        assert_eq!(audio.len(), 2);
+        // s1:TS → ES(ADTS sync),不是 0x47 開頭的原始 TS
+        assert_eq!(audio[0][0], 0xFF, "ADTS sync byte");
+        assert_eq!(audio[0][1] & 0xF0, 0xF0, "ADTS sync continuation");
+        assert!(audio[0].len() < ts_bytes.len(), "ES 應小於原始 TS(剝標頭)");
+        // s2:非 TS 原樣通過
+        assert_eq!(audio[1], b"BBB");
+    }
+
+    // spec: AU-008.F4(非 TS 區段(fMP4 media)本階段原樣通過 — T14 接 init 串接)
+    #[test]
+    fn non_ts_segment_passthrough() {
+        let f = MockFetcher::new();
+        f.push_playlist(VOD);
+        f.segment("https://e.com/s1.ts", b"\x00\x00\x00\x20ftypisom");
+        f.segment("https://e.com/s2.ts", b"BBB");
+        let (chunks, _) = drive(&f, "https://e.com/i.m3u8", &AtomicBool::new(false));
+        let audio = audio_bytes(&chunks);
+        assert_eq!(audio[0], b"\x00\x00\x00\x20ftypisom");
+        assert_eq!(audio[1], b"BBB");
     }
 }

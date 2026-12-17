@@ -4,6 +4,7 @@
 //! 解碼仍走既有 symphonia 管線(`crate::audio::decode`)。線路決策與授權
 //! 見 ADR-002;不引入 ffmpeg/外部程式/GPL 函式庫。
 
+pub mod demux;
 pub mod playlist;
 pub mod source;
 
