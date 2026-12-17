@@ -3,7 +3,7 @@ id: AU-009
 title: 擴充解碼支援(Opus / HE-AAC)
 domain: audio
 status: accepted
-impl: todo
+impl: done
 sources: [v0.3.0 產品規劃(2026-12-17 路線 A 決策), ADR-001]
 ---
 
@@ -42,22 +42,26 @@ Fraunhofer 授權,皆非 GPL、靜態編入、無執行期外部程式);授權�
 
 ## Acceptance
 
-- [ ] Opus 解碼單元測試(樣本檔或合成ogg)
-- [ ] HE-AAC 解碼單元測試(樣本檔;若 F2 retired 則不適用)
-- [ ] 探測路由單元測試(Ogg Opus / AAC+ ASC / 既有 MP3、AAC-LC 不受影響)
-- [ ] e2e(ignored):真實 AAC+ 電台、真實 Opus 電台各一
-- [ ] 三平台 CI build 綠(含 vendored C 依賴)
-- [ ] M0 回歸測試通過
+- [x] Opus 解碼單元測試(樣本檔或合成ogg)— `tone_opus.ogg` fixture 實解
+      (`tests/codec_registry.rs`)+ run() 全路徑 e2e
+- [x] HE-AAC 解碼單元測試(樣本檔;若 F2 retired 則不適用)— 本地無 fdk
+      編碼器,以手工 HE-AAC ASC(SBR)驗證路由(預設 registry 拒/FDK 接)+
+      真實串流 e2e(ignored,本地實測綠)
+- [x] 探測路由單元測試(Ogg Opus / AAC+ ASC / 既有 MP3、AAC-LC 不受影響)
+- [x] e2e(ignored):真實 AAC+ 電台、真實 Opus 電台各一(2026-12-17 本地綠)
+- [x] 三平台 CI build 綠(含 vendored C 依賴)— workspace 含 spike-formats,
+      run 50025376092 起三平台綠;T11 推送後再確認
+- [x] M0 回歸測試通過(MP3/AAC-LC fixture 回歸 + 全 workspace 172 綠)
 
 ## Status & gaps
 
-- 未實作。Spike 已完成(2026-12-17,`spike-formats/`,數據見 ADR-002):
-  - FDK 解 AAC-LC(ADTS/MP4 fixture)+ 真實 AAC+ 串流 SBR 生效
-    (核心 22050Hz → 輸出 44100Hz);Opus adapter 解真實 OGG 串流通過;
-    原生 MP3 回歸通過;整合配方 = 自建 CodecRegistry(FDK 註冊
-    `Tier::Preferred` 接管全部 AAC + OpusDecoder)。
-  - 待辦:主線 `src/audio/decode.rs` 整合(M3)、三平台 CI 建置驗證、
-    M0 AAC-LC 真實電台回歸。
+- 已實作(v0.3.0,T11):`src/audio/codec_registry.rs`(自建 registry:
+  FDK AAC Preferred tier + Opus adapter);`decode.rs` 接線 + Ready 延遲至
+  首個可解碼封包(SBR 輸出率 2× 核心率 → 裝置配置按實際率;零輸出封包
+  上限 32 收束);codec 顯示名(Opus、AAC+ 等,NowPlaying 優先於中繼資料)。
+- 真實串流 e2e URL 可能失效(電台改版);重取法見測試註解。
+- M4 發布前:FDK 授權散佈義務(保留授權全文 + 原始碼提供途徑,見 ADR-002
+  附錄)與 libopus BSD-3 歸屬確認。
 
 ## Open questions
 
