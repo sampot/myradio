@@ -3,9 +3,9 @@
 | 項目 | 內容 |
 |---|---|
 | 專案名稱 | MyRadio(暫定) |
-| 文件版本 | v0.1 |
-| 日期 | 2026-12-16 |
-| 狀態 | M0 已驗證;格式矩陣已修訂(見 `docs/M0-RESULTS.md`) |
+| 文件版本 | v0.2 |
+| 日期 | 2026-12-17 |
+| 狀態 | M0 已驗證;格式矩陣已修訂(見 `docs/M0-RESULTS.md`);v0.2.0 電台資料庫本地化已實作(FR-07/FR-14/§5.5/§5.7) |
 | 相關文件 | `PLAN.md`(開發計畫書) |
 
 ---
@@ -18,7 +18,7 @@
 ### 1.2 產品定位
 - 輕量:小體積、低記憶體、低 CPU
 - 無帳號、無遙測、隱私優先
-- 內建數萬個電台搜尋(Radio Browser 開放目錄)
+- 內建數萬個電台搜尋(Radio Browser 開放目錄);**v0.2.0 起目錄落地本地資料庫,裝好即可離線搜尋**
 - 背景播放:系統匣 + 全域快捷鍵
 - UI 採自繪設計語言(參考 Spotify / ncspot 風格),非 OS 原生控件
 
@@ -62,8 +62,10 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 
 | 版本 | 範圍 |
 |---|---|
-| **P0 — MVP v0.1** | 2.1 全部 |
-| **P1 — v0.2** | 睡眠計時器、ffmpeg fallback(HLS/Opus/HE-AAC)、錄音、繁中/英文 i18n、清單匯入匯出、主題手動切換、開機啟動、快捷鍵自訂、播放歷史視覺化 |
+| **P0 — MVP v0.1.0(已發布)** | 2.1 全部 |
+| **v0.1.1(已 commit,未發布)** | 串流強固性:循環片段偵測與來源自癒(FR-14) |
+| **v0.2.0(已 commit,未發布)** | 電台資料庫本地化:本地鏡像 + 批次同步 + 內建初始資料庫(FR-07);移除 clickcount 回報 |
+| **P1 — v0.2 池** | 睡眠計時器、ffmpeg fallback(HLS/Opus/HE-AAC)、錄音、繁中/英文 i18n、清單匯入匯出、主題手動切換、開機啟動、快捷鍵自訂、播放歷史視覺化 |
 | **P2 — Backlog** | Time-shift 暫停(滾動緩衝)、Podcast 模組、等化器、投放到其他裝置、自動更新 |
 
 ---
@@ -144,13 +146,14 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 
 ### FR-11 資料持久化(P0)
 - SQLite(schema 見 5.5):stations、play_history。
-- JSON 設定檔(見 5.6):音量、靜音、主題、語言、視窗大小/位置、關閉行為、最後播放電台。
+- **電台目錄鏡像庫(v0.2.0)**:獨立的 `radio-browser.db`(schema 見 5.5/5.7),由內建初始資料或批次同步填充;與電台庫互不影響,損壞時各自重建。
+- JSON 設定檔(見 5.6):音量、靜音、主題、語言、視窗大小/位置、關閉行為、最後播放電台、資料庫自動同步。
 - **驗收**:重啟後所有狀態還原;資料庫損壞時重建並提示(不崩潰)。
 
 ### FR-12 設定頁(P0 基本 / P1 完整)
-- P0:一般(關閉行為)、播放(緩衝目標秒數)、關於(版本、授權)。
+- P0:一般(關閉行為)、播放(緩衝目標秒數)、**電台資料庫(v0.2.0:自動同步開關、上次同步日期/筆數、手動「立即更新」)**、關於(版本、授權、radio-browser.info 致謝)。
 - P1:快捷鍵自訂、語言、主題手動切換、開機啟動。
-- **驗收**:設定立即生效並持久化。
+- **驗收**:設定立即生效並持久化;開啟自動同步且資料庫已過期時立即觸發同步。
 
 ### FR-13 錯誤處理(P0)
 - 錯誤分類:DNS 失敗、連線被拒、逾時、SSL 錯誤、不支援的格式、HTTP 非 200。
@@ -172,7 +175,8 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 ### NFR-01 效能
 | 指標 | 目標 |
 |---|---|
-| 冷啟動 | < 2 秒(至視窗可操作) |
+| 冷啟動 | < 2 秒(至視窗可操作);初始資料庫匯入於背景執行緒,不阻塞啟動(實測 2 萬筆 ≈ 67ms) |
+| 搜尋回應(本地庫) | < 100ms(≈7 萬筆 LIKE 掃描;實測毫秒級) |
 | 記憶體(idle) | < 200 MB |
 | CPU(播放中、無操作) | < 5%(單核) |
 | UI 更新 | 流暢(egui 立即模式,目標 60fps) |
@@ -202,8 +206,8 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 
 ### NFR-06 隱私
 - 無遙測、無當機回報(除非使用者主動)。
-- 網路請求僅限:(1) 使用者選擇的電台串流;(2) Radio Browser API;(3) favicon/Logo 圖片下載(可離線快取)。
-- Radio Browser 請求帶識別 User-Agent(如 `MyRadio/0.1 (personal desktop player; +https://...)`)。
+- 網路請求僅限:(1) 使用者選擇的電台串流;(2) Radio Browser **目錄同步**(使用者觸發或自動週期,一次性批量;v0.2.0 起播放不再回報 clickcount,搜尋不連網);(3) favicon/Logo 圖片下載(可離線快取)。
+- Radio Browser 請求帶識別 User-Agent(如 `MyRadio/<version> (pure-rust desktop radio player)`)。
 
 ---
 
@@ -246,7 +250,7 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 │  reconnect   指數退避狀態機                                              │
 └──────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────── 輔助模組(各自執行緒或同步呼叫)─────────────────┐
-│  library/(rusqlite:stations, history)  search/(localdb+sync+RB client) │
+│  library/(rusqlite:stations, history)  search/(localdb+sync+seed+client)│
 │  config.rs(JSON)   tray.rs(tray-icon)   hotkeys.rs(global-hotkey)      │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
@@ -261,15 +265,16 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 | `audio/decode.rs` | symphonia wrapper、格式探測 | 格式偵測測試 |
 | `audio/buffer.rs` + `output.rs` | 緩衝、cpal 輸出、音量 | — |
 | `library/` | StationRepo:CRUD、最愛、排序、歷史 | CRUD 單元測試 |
-| `search/` | 電台目錄:本地鏡像庫(localdb)+ 批量同步(sync)+ Radio Browser client(降級/容錯) | 解析測試(mock JSON)、本地搜尋/同步測試 |
+| `search/` | 電台目錄:本地鏡像庫(localdb)+ 批量同步(sync)+ 內建初始資料(seed)+ Radio Browser client(降級/容錯) | 解析測試(mock JSON)、本地搜尋/同步/seed 匯入測試 |
 | `config.rs` | 設定讀寫、預設值 | — |
 | `tray.rs` / `hotkeys.rs` | 系統整合,轉發為 Command/Event | 手動 |
 
 ### 5.4 併發模型
 - **UI 執行緒**:eframe 主迴圈;非阻塞接收 `Event`。
 - **音訊執行緒**:單一執行緒擁有串流/解碼/輸出全生命週期;停止、換台、重連皆由 Command 驅動。
+- **資料庫同步/匯入 worker(v0.2.0)**:各自獨立執行緒;進度經 channel 回 UI 執行緒輪詢(每幀 `try_recv`)。同步與初始匯入**不可並行**(共用同一 staging 檔),以 `is_busy()` 狀態守衛。
 - **tray / hotkey 回呼**:跨執行緒僅 sending Command(_channel  handles 為 Send_)。
-- **共用狀態**:僅「現在播放資訊、音量、狀態」以 `Arc<Mutex<..>>` 或事件推送;原則為訊息傳遞,最小化鎖。
+- **共用狀態**:僅「現在播放資訊、音量、狀態」以 `Arc<Mutex<..>>` 或事件推送;原則為訊息傳遞,最小化鎖。鏡像庫讀取採**每查詢開啟**(無長連線),避開 Windows rename 鎖檔問題。
 
 ### 5.5 資料庫 Schema(SQLite)
 
@@ -306,6 +311,37 @@ CREATE TABLE play_history (
     ended_at     TEXT
 );
 CREATE INDEX idx_history_started ON play_history(started_at);
+```
+
+**電台目錄鏡像庫 `radio-browser.db`(v0.2.0,source of truth:`src/search/localdb.rs`)**
+
+置於 `<app_dir>`(與電台庫 `myradio.db` 同目錄、獨立檔案);每次同步整檔重建(staging → 原子換檔),故無 `user_version` 機制。`rb_meta` 為 key-value 表,存 `synced_at`(unix 秒)、`row_count`。
+
+```sql
+CREATE TABLE rb_stations (
+    stationuuid  TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    url          TEXT,
+    url_resolved TEXT,
+    homepage     TEXT,
+    favicon      TEXT,
+    tags         TEXT,
+    country      TEXT,
+    countrycode  TEXT,
+    language     TEXT,
+    codec        TEXT,
+    bitrate      INTEGER,
+    hls          INTEGER NOT NULL DEFAULT 0,
+    lastcheckok  INTEGER,
+    clickcount   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_rb_clickcount ON rb_stations(clickcount DESC);
+CREATE INDEX idx_rb_countrycode ON rb_stations(countrycode);
+
+CREATE TABLE rb_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 ```
 
 ### 5.6 設定檔(JSON,`dirs::config_dir()/myradio/config.json`)
@@ -398,6 +434,7 @@ CREATE INDEX idx_history_started ON play_history(started_at);
 ### 6.2 互動
 - 清單:單擊選取、雙擊播放;右鍵選單(播放/我的最愛/編輯/複製 URL/刪除)。
 - 搜尋:輸入框 debounce 300ms;結果列帶「RB」來源badge;入庫後自動切回「全部」並高亮新項目。
+- 搜尋面板底部資料庫狀態列(v0.2.0):同步日期/筆數、同步/匯入進度(已下載/已匯入 N 筆)、「立即下載/更新」按鈕;本地庫未就緒時標示「搜尋暫用遠端」。
 - 播放列:圖示按鈕(大點擊區域)、音量滑桿、狀態指示。
 
 ### 6.3 電台編輯器(dialog)
@@ -470,8 +507,10 @@ CREATE INDEX idx_history_started ON play_history(started_at);
 | R3 | HLS 電台在 MVP 無法播放 | 中 | 搜尋結果與手動新增時標註;v0.2 補 |
 | R4 | macOS 簽章/公證流程成本 | 低 | 個人使用先 unassigned;M3 補流程 |
 | R5 | egui/wgpu 記憶體或 Linux 相容性 | 低 | M0 實測;必要時降 egui 預設 glow 渲染 |
-| R6 | Radio Browser API 異動/限流 | 低 | 鏡像容錯 + 解析層隔離 |
+| R6 | Radio Browser API 異動/限流 | 低 | 鏡像容錯 + 解析層隔離;v0.2.0 起搜尋走本地庫,API 異動僅影響同步與降級路徑 |
 | R7 | 範圍蔓延(podcast/錄音誘惑) | 中 | 嚴格照本規格;新需求進 v0.2 池 |
+| R8 | 內建初始資料庫快照過期/膨脹 | 低 | 快照含 `generated_at`,過期自動被完整同步取代;每次發布前重跑 `cargo run --example gen_rb_seed` |
+| R9 | 鏡像庫損毀(電源/磁碟異常) | 低 | 原子換檔使損壞視窗極小;開啟失敗即降級遠端搜尋 + 提示重新同步 |
 | A1 | 假設:單人開發、本機已有 Rust toolchain | — | 環境需求見 PLAN.md §8 |
 
 ---
@@ -479,6 +518,7 @@ CREATE INDEX idx_history_started ON play_history(started_at);
 ## 9. MVP 驗收總則(Definition of Done)
 
 - [ ] 可新增/搜尋/ my favorite/播放至少 3 個真實電台(含 MP3 與 AAC 各一)
+- [ ] 中斷網路後搜尋仍可用(本地庫已同步或已匯入初始資料);還原網路後同步自動接續
 - [ ] 斷線自動重連並恢復播放
 - [ ] ICY 電台顯示曲目名稱;非 ICY 電台正常降級
 - [ ] 系統匣與全域快捷鍵三平台可用(macOS 必驗;Win/Linux build 通過 + 手動抽驗)
