@@ -6,7 +6,7 @@
 use std::error::Error;
 use std::fmt;
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_FLAC, CODEC_ID_MP3, CODEC_ID_OPUS, CODEC_ID_VORBIS};
@@ -110,7 +110,30 @@ pub fn decode(
     wav_out: Option<&Path>,
     max_secs: Option<f64>,
 ) -> Result<DecodeStats, Box<dyn Error>> {
-    let reader = open_source(file, url)?;
+    decode_source(open_source(file, url)?, wav_out, max_secs)
+}
+
+/// 解碼記憶體中的位元組(HLS 區段剝出的 ES 等;可 seek,Cursor 來源)。
+pub fn decode_bytes(
+    bytes: &[u8],
+    wav_out: Option<&Path>,
+    max_secs: Option<f64>,
+) -> Result<DecodeStats, Box<dyn Error>> {
+    decode_source(Box::new(std::io::Cursor::new(bytes.to_vec())), wav_out, max_secs)
+}
+
+/// WAV 寫入狀態:延遲到首個解碼輸出後建立(HE-AAC 輸出率 = 2× 核心率)。
+struct WavState {
+    path: PathBuf,
+    writer: Option<WavWriter>,
+}
+
+/// probe + 解碼核心:一切來源最終彙聚於此。
+fn decode_source(
+    reader: Box<dyn MediaSource>,
+    wav_out: Option<&Path>,
+    max_secs: Option<f64>,
+) -> Result<DecodeStats, Box<dyn Error>> {
     let mss = MediaSourceStream::new(reader, MediaSourceStreamOptions::default());
 
     let mut fmt = symphonia::default::get_probe()
@@ -137,10 +160,8 @@ pub fn decode(
         .make_audio_decoder(&acp, &AudioDecoderOptions::default())
         .map_err(|e| format!("decoder creation failed: {e}"))?;
 
-    let mut wav: Option<WavWriter> = match wav_out {
-        Some(p) => Some(WavWriter::create(p, stats.sample_rate.unwrap_or(48_000), stats.channels as u16)?),
-        None => None,
-    };
+    let mut wav_state: Option<WavState> = wav_out
+        .map(|p| WavState { path: p.to_path_buf(), writer: None });
 
     let rate = f64::from(stats.sample_rate.unwrap_or(48_000));
     let max_samples = (max_secs.unwrap_or(f64::from(u32::MAX)) * rate * stats.channels as f64) as u64;
@@ -158,6 +179,14 @@ pub fn decode(
                         }
                         if stats.decoded_rate.is_none() {
                             stats.decoded_rate = Some(buf.spec().rate());
+                            // WAV 延遲到此時建立:HE-AAC 解碼輸出率 = 2× 核心率,
+                            // 用核心率寫 WAV 會慢半拍。
+                            if let Some(ws) = wav_state.as_mut() {
+                                if ws.writer.is_none() {
+                                    let wrate = stats.decoded_rate.unwrap_or(rate as u32);
+                                    ws.writer = Some(WavWriter::create(&ws.path, wrate, stats.channels as u16)?);
+                                }
+                            }
                         }
                         decoded.clear();
                         decoded.resize(n, 0.0);
@@ -176,8 +205,10 @@ pub fn decode(
                         stats.peak = stats.peak.max(peak);
                         stats.samples += decoded.len() as u64;
 
-                        if let Some(w) = wav.as_mut() {
-                            w.write(&decoded)?;
+                        if let Some(ws) = wav_state.as_mut() {
+                            if let Some(w) = ws.writer.as_mut() {
+                                w.write(&decoded)?;
+                            }
                         }
 
                         if stats.samples >= max_samples {
