@@ -7,6 +7,13 @@
 
 ## [Unreleased]
 
+### 文件與流程
+- **採用 spec-driven development(ADR-001)** — 建立 `specs/`(25 份規格、
+  穩定條款 ID:`AU/LI/SR/UI/SY-NNN`)、`specs/PROCESS.md`、`plans/`、
+  `docs/DECISIONS.md`、`AGENTS.md` 章程;舊 SPEC.md v0.2 的 FR/NFR 完整遷移
+  (對照表見 `specs/README.md`),SPEC.md 改為概覽;技術參考移至
+  `docs/ARCHITECTURE.md`、`docs/FORMAT-MATRIX.md`
+
 ## [0.2.0] - 2026-12-17
 
 ### 新增

@@ -1,0 +1,58 @@
+---
+id: SR-002
+title: 本地目錄鏡像與內建初始資料庫
+domain: search
+status: accepted
+impl: done
+sources: [SPEC.md v0.2 FR-07(legacy,本地化部分)+ §5.7, ADR-001]
+---
+
+# SR-002 本地目錄鏡像與內建初始資料庫
+
+## Summary
+
+讓整個 Radio Browser 目錄落地本地 SQLite,搜尋/自愈離線可用且不再每次
+連線 API。首次啟動以編譯進程式的快照(內建初始資料庫)立即提供本地搜尋,
+完整目錄由背景批次同步取代;同步採原子換檔,失敗不影響現用資料庫。
+
+## Requirements
+
+### Functional requirements
+
+- **SR-002.F1**(MUST)整個目錄同步到 `<app_dir>/radio-browser.db`(獨立於電台庫 `myradio.db`);同步來源為批量分頁 `GET /json/stations?hidebroken=true&order=clickcount&reverse=true&limit=5000&offset=N`。
+- **SR-002.F2**(MUST)寫入程序:分頁寫入 staging 檔(`radio-browser.db.sync-tmp`)→ 單一次交易 + 索引 → 記錄 `rb_meta(synced_at, row_count)` → 原子 rename 換檔。任何階段失敗都保留原資料庫可繼續使用,暫存檔清除。
+- **SR-002.F3**(MUST)首次啟動且本地庫不存在:自動匯入內建初始資料庫 `assets/rb_seed.json`(clickcount 前 2 萬台、非 HLS、有 resolved URL、精簡欄位;產生:`cargo run --example gen_rb_seed [count]`),離線也能立即搜尋。匯入走與網路同步相同的 staging + 原子換檔程序。
+- **SR-002.F4**(MUST)快照 `generated_at` 即鏡像 `synced_at` → 超過 `rb_sync_days` 天時由背景同步自動換成完整資料庫。
+- **SR-002.F5**(MUST)同步時機:首次啟動自動、此後超過 `rb_sync_days` 天自動(設定可關,預設 7 天、clamp 1–90)、搜尋面板/設定頁手動「立即更新」。
+- **SR-002.F6**(MUST)同步與初始匯入不可並行(共用同一 staging 檔),以 `is_busy()` 守衛。
+- **SR-002.F7**(MUST)除同步外 app 不連線 Radio Browser(搜尋查本地 SR-001;播放不回報 clickcount — 已移除)。
+- **SR-002.F8**(SHOULD)鏡像庫讀取採每查詢開啟(無長連線,避開 Windows rename 鎖檔問題)。
+
+### Non-functional requirements
+
+- **SR-002.N1**(MUST)初始匯入於背景執行緒、不阻塞啟動(實測 2 萬筆 ≈ 67ms)。
+- **SR-002.N2**(SHOULD)完整同步 ≈7 萬筆於 1–2 分鐘內完成(實測 105s)。
+
+## Acceptance
+
+- [x] `sync` 單元測試(4 項)+ `seed` 匯入測試(4 項,含真實快照)
+- [x] 端對端(ignored):真實同步 ≈7 萬筆、105 秒 → 本地搜尋成功
+- [x] 首啟動冒煙:無本地庫 → 自動匯入 2 萬筆(67ms)→ 搜尋立即本地
+- [x] 同步失敗不影響現用資料庫(原子換檔 + 失敗保留原庫測試)
+
+## Status & gaps
+
+- 已實作(v0.2.0)。官方每日 gz 備份(`backups.radio-browser.info`)評估後
+  不採用:缺 codec/bitrate/hls/clickcount/url_resolved 欄位。快照需隨版本
+  提交,每次發布前重跑產生器。
+
+## Open questions
+
+- 無。
+
+## Related
+
+- Specs: SR-001(搜尋消費本地庫)、AU-007(自愈消費本地庫)、SY-010(網路紀律)
+- Charter: AGENTS.md Hard constraints
+- ADRs: ADR-001
+- Legacy: SPEC.md v0.2 FR-07 + §5.7;schema:docs/ARCHITECTURE.md §資料庫 Schema

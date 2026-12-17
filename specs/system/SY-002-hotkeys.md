@@ -1,0 +1,58 @@
+---
+id: SY-002
+title: 全域快捷鍵
+domain: system
+status: accepted
+impl: done
+sources: [SPEC.md v0.2 FR-10+§6.6(legacy), ADR-001]
+---
+
+# SY-002 全域快捷鍵
+
+## Summary
+
+背景控制:視窗隱藏時仍可控制播放。快捷鍵與 OS/其他 app 衝突時降級為
+log + 提示,不崩潰。自訂 UI 為 P1。
+
+## Requirements
+
+### Functional requirements
+
+- **SY-002.F1**(MUST)預設按鍵(P1 可自訂):
+
+| 動作 | macOS | Windows / Linux |
+|---|---|---|
+| 播放/暫停 | `Cmd+Alt+P` | `Ctrl+Alt+P` |
+| 音量+ | `Cmd+Alt+↑` | `Ctrl+Alt+↑` |
+| 音量- | `Cmd+Alt+↓` | `Ctrl+Alt+↓` |
+| 下一台 | `Cmd+Alt+→` | `Ctrl+Alt+→` |
+| 上一台 | `Cmd+Alt+←` | `Ctrl+Alt+←` |
+
+- **SY-002.F2**(MUST)視窗隱藏時快捷鍵仍有效(背景控制)。
+- **SY-002.F3**(MUST)登記失敗:僅 log + 狀態列提示,不崩潰。
+
+> 註:播放/暫停原為 `Cmd+Alt+Space`,與 macOS 系統/常用程式(輸入法、
+> Spotlight 系列)衝突機率高,2026-12 改為 `P`。
+
+### Non-functional requirements
+
+- 無。
+
+## Acceptance
+
+- [x] 其他 app 在前景時快捷鍵仍可控制播放(macOS 手動,v0.1.0 驗收)
+
+## Status & gaps
+
+- 已實作(v0.1.0);自訂 UI 為 P1。
+
+## Open questions
+
+- 無。
+
+## Related
+
+- Specs: AU-001(控制動作)、AU-002(音量)
+- Charter: AGENTS.md Hard constraints
+- ADRs: ADR-001
+- Legacy: SPEC.md v0.2 FR-10/§6.6
