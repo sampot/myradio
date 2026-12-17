@@ -1,0 +1,15 @@
+[package]
+name = "spike-formats"
+version = "0.1.0"
+edition = "2021"
+
+# v0.3.0 格式擴張 spike(AU-008/AU-009、ADR-002 前期驗證)。
+# 不進主線;僅驗證 symphonia-adapter-fdk-aac(HE-AAC)與
+# symphonia-adapter-libopus(Opus)在 symphonia 0.6 管線的建置與解碼。
+# 計畫:plans/v0.3.0.md M1。
+
+[dependencies]
+symphonia = { version = "0.6.1", features = ["mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav"] }
+symphonia-adapter-fdk-aac = "0.2"
+symphonia-adapter-libopus = "0.3"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "blocking"] }
