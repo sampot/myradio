@@ -1,10 +1,9 @@
-//! Generate the built-in seed database snapshot (v0.2.0).
+//! Generate the built-in seed database snapshot(v0.3.0 起含 HLS 條目)。
 //!
 //! Run: `cargo run --example gen_rb_seed [count]`  (default: 20000)
 //!
 //! Fetches the top stations by clickcount from the Radio Browser API
-//! (`hidebroken=true`), drops HLS entries (the app cannot play them; they
-//! arrive with the first full sync) and entries without a resolved URL, and
+//! (`hidebroken=true`), drops entries without a resolved URL, and
 //! writes `assets/rb_seed.json` — compiled into the binary via
 //! `include_str!` and imported on first launch when no local mirror exists.
 //!
@@ -56,9 +55,7 @@ fn main() {
             break;
         }
         for s in &page {
-            if s.is_hls() {
-                continue; // 不支援的格式不進初始資料(完整同步後仍會出現)
-            }
+            // v0.3.0(SR-002.F3 修訂):HLS 條目保留 — AU-008 落地後可播。
             if !s.url_resolved.as_deref().is_some_and(|u| !u.trim().is_empty()) {
                 continue; // 沒有可播 URL 的條目不進 seed
             }
@@ -103,7 +100,7 @@ fn render(stations: &[SearchStation]) -> String {
     let mut out = String::with_capacity(stations.len() * 360 + 1024);
     out.push_str("{\n");
     out.push_str(&format!("  \"generated_at\": {now},\n"));
-    out.push_str("  \"source\": \"https://www.radio-browser.info — top stations by clickcount (non-HLS, hidebroken)\",\n");
+    out.push_str("  \"source\": \"https://www.radio-browser.info — top stations by clickcount (hidebroken)\",\n");
     out.push_str(&format!("  \"count\": {},\n", stations.len()));
     out.push_str("  \"stations\": [\n");
     for (i, s) in stations.iter().enumerate() {

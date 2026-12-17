@@ -169,7 +169,7 @@ CREATE TABLE rb_meta (
 - **Base URL(鏡像)**:`de1.api.radio-browser.info`(主),備援 `at1` / `nl1` / `ch1` 等;可經 `GET /json/servers` 取得清單。失敗時自動降級下一鏡像。
 
 - **本地資料庫鏡像(v0.2.0)**:整個目錄同步到 `<app_dir>/radio-browser.db`(獨立於電台庫 `myradio.db`),搜尋/自愈直接查本地 SQL,不因搜尋連網。
-  - **內建初始資料庫**:首次啟動且本地庫不存在時,自動匯入編譯進程式的快照 `assets/rb_seed.json`(產生:`cargo run --example gen_rb_seed [count]`;clickcount 前 2 萬台、非 HLS、有 resolved URL、精簡欄位)。匯入走與網路同步相同的 staging + 原子換檔程序,`synced_at` = 快照產生時間 → 過期即自動接續完整同步。快照隨版本提交(≈6.5 MB,二進制 +6.5 MB),每次發布前重新產生。
+  - **內建初始資料庫**:首次啟動且本地庫不存在時,自動匯入編譯進程式的快照 `assets/rb_seed.json`(產生:`cargo run --example gen_rb_seed [count]`;clickcount 前 2 萬台、有 resolved URL、精簡欄位(v0.3.0 起含 HLS 條目))。匯入走與網路同步相同的 staging + 原子換檔程序,`synced_at` = 快照產生時間 → 過期即自動接續完整同步。快照隨版本提交(≈6.5 MB,二進制 +6.5 MB),每次發布前重新產生。
   - **同步來源**:`GET /json/stations?hidebroken=true&order=clickcount&reverse=true&limit=5000&offset=N` 分頁(實測 2026-12:一頁 ≈ 6 MB / 4–8 秒;全庫 ≈ 7 萬筆,完整同步 1–2 分鐘)。
   - **寫入程序**:分頁寫入 staging 檔(`radio-browser.db.sync-tmp`)→ 單一次交易 + 索引 → 記錄 `rb_meta(synced_at, row_count)` → **原子 rename 換檔**。任何階段失敗都保留原資料庫可繼續使用,暫存檔清除。
   - **本地 schema**:`rb_stations`(stationuuid PK、name、url、url_resolved、homepage、favicon、tags、country、countrycode、language、codec、bitrate、hls、lastcheckok、clickcount)+ `rb_meta`;每次同步整檔重建,無需 migration。

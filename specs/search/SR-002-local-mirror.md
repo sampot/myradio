@@ -21,7 +21,9 @@ sources: [SPEC.md v0.2 FR-07(legacy,本地化部分)+ §5.7, ADR-001]
 
 - **SR-002.F1**(MUST)整個目錄同步到 `<app_dir>/radio-browser.db`(獨立於電台庫 `myradio.db`);同步來源為批量分頁 `GET /json/stations?hidebroken=true&order=clickcount&reverse=true&limit=5000&offset=N`。
 - **SR-002.F2**(MUST)寫入程序:分頁寫入 staging 檔(`radio-browser.db.sync-tmp`)→ 單一次交易 + 索引 → 記錄 `rb_meta(synced_at, row_count)` → 原子 rename 換檔。任何階段失敗都保留原資料庫可繼續使用,暫存檔清除。
-- **SR-002.F3**(MUST)首次啟動且本地庫不存在:自動匯入內建初始資料庫 `assets/rb_seed.json`(clickcount 前 2 萬台、非 HLS、有 resolved URL、精簡欄位;產生:`cargo run --example gen_rb_seed [count]`),離線也能立即搜尋。匯入走與網路同步相同的 staging + 原子換檔程序。
+- **SR-002.F3**(MUST)首次啟動且本地庫不存在:自動匯入內建初始資料庫 `assets/rb_seed.json`(clickcount 前 2 萬台、有 resolved URL、精簡欄位;產生:`cargo run --example gen_rb_seed [count]`),離線也能立即搜尋。匯入走與網路同步相同的 staging + 原子換檔程序。
+  - v0.3.0 修訂(2026-12-17):移除「非 HLS」排除 — AU-008 落地後 HLS 可播,
+    初始資料含 HLS 條目(AU-008.F6 可搜尋、可入庫、可播)。
 - **SR-002.F4**(MUST)快照 `generated_at` 即鏡像 `synced_at` → 超過 `rb_sync_days` 天時由背景同步自動換成完整資料庫。
 - **SR-002.F5**(MUST)同步時機:首次啟動自動、此後超過 `rb_sync_days` 天自動(設定可關,預設 7 天、clamp 1–90)、搜尋面板/設定頁手動「立即更新」。
 - **SR-002.F6**(MUST)同步與初始匯入不可並行(共用同一 staging 檔),以 `is_busy()` 守衛。
