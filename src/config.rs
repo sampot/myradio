@@ -21,6 +21,8 @@ pub struct Config {
     pub theme: String,
     /// 強調色 preset key(UI-004.F4;""=預設,不覆寫)
     pub accent_color: String,
+    /// 自訂快捷鍵映射(SY-002.F5):action key → HotKey 字串;未設定 = 預設
+    pub hotkeys: std::collections::BTreeMap<String, String>,
     /// e.g. "zh-Hant" (P1: i18n)
     pub language: String,
     /// "tray" | "quit" — what closing the window does (FR-09)
@@ -54,6 +56,7 @@ impl Default for Config {
             muted: false,
             theme: "system".into(),
             accent_color: String::new(),
+            hotkeys: std::collections::BTreeMap::new(),
             language: "zh-Hant".into(),
             close_behavior: "tray".into(),
             buffer_target_secs: 8,
@@ -140,6 +143,11 @@ impl Config {
         if !crate::ui::theme::is_known_accent(&self.accent_color) {
             self.accent_color = String::new();
         }
+        // 快捷鍵映射 sanitize(SY-002.F4/F5):未知動作與無效綁定移除。
+        self.hotkeys.retain(|k, v| {
+            crate::hotkeys::ACTIONS.iter().any(|(a, _)| a == k)
+                && crate::hotkeys::parse_binding(v).is_some()
+        });
     }
 }
 
@@ -208,6 +216,25 @@ mod tests {
         let mut known: Config = serde_json::from_str(r#"{"accent_color": "blue"}"#).unwrap();
         known.sanitize();
         assert_eq!(known.accent_color, "blue");
+    }
+
+    // spec: SY-002.F4/F5(hotkeys 映射 sanitize:未知動作與無效綁定移除)
+    #[test]
+    fn hotkeys_sanitize_drops_invalid() {
+        let mut c: Config = serde_json::from_str(
+            r#"{"hotkeys": {
+                "toggle": "ctrl+alt+j",
+                "next": "up",
+                "bogus_action": "ctrl+alt+k",
+                "vol_up": "garbage!!"
+            }}"#,
+        )
+        .unwrap();
+        c.sanitize();
+        assert_eq!(c.hotkeys.get("toggle").map(String::as_str), Some("ctrl+alt+j"));
+        assert!(!c.hotkeys.contains_key("next"), "無修飾鍵 → 移除");
+        assert!(!c.hotkeys.contains_key("bogus_action"), "未知動作 → 移除");
+        assert!(!c.hotkeys.contains_key("vol_up"), "無法解析 → 移除");
     }
 
     #[test]

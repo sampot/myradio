@@ -190,8 +190,12 @@ pub struct MyRadioApp {
     /// Public for the settings dialog hint (FR-12): tray availability.
     pub tray: Option<TrayController>,
     /// Held for its Drop (unregisters hotkeys); None when unavailable.
-    #[allow(dead_code)]
+    /// 可重建:快捷鍵重綁(SY-002.F4)時Drop舊 manager 即解除登記。
     hotkeys: Option<HotkeyManager>,
+    /// 正在擷取重綁的動作 key(SY-002.F4;Some 時全域快捷鍵暫停登記)。
+    pub hotkey_capture: Option<String>,
+    /// 快捷鍵動作的結果/錯誤訊息(設定頁顯示)。
+    pub hotkey_msg: Option<String>,
     window_visible: bool,
     /// Set when the user explicitly quits (bypasses close→tray).
     quitting: bool,
@@ -231,7 +235,16 @@ impl MyRadioApp {
         controls.muted.store(muted, std::sync::atomic::Ordering::Relaxed);
 
         let tray = TrayController::new("未在播放", &ctx);
-        let hotkeys = HotkeyManager::new(controls.clone());
+        // 快捷鍵(FR-10/SY-002.F4):config 自訂映射覆蓋預設。
+        let hk_bindings: Vec<(String, global_hotkey::hotkey::HotKey)> =
+            crate::hotkeys::resolve_bindings(&cfg.hotkeys)
+                .into_iter()
+                .map(|(a, _, hk)| (a, hk))
+                .collect();
+        let (hotkeys, hk_failed) = match HotkeyManager::new_with_bindings(controls.clone(), hk_bindings) {
+            Some((m, f)) => (Some(m), f),
+            None => (None, Vec::new()),
+        };
         if hotkeys.is_none() {
             repo_warning = Some(
                 match repo_warning {
@@ -239,6 +252,13 @@ impl MyRadioApp {
                     None => crate::hotkeys::HotkeyManager::summary().into(),
                 },
             );
+        } else if !hk_failed.is_empty() {
+            // 部分登記失敗(F3:僅提示,不崩潰)。
+            let msg = format!("部分快捷鍵登記失敗:{}", hk_failed.join("、"));
+            repo_warning = Some(match repo_warning {
+                Some(w) => format!("{w};{msg}"),
+                None => msg,
+            });
         }
 
         let (heal_tx, heal_rx) = bounded::<HealOutcome>(8);
@@ -292,6 +312,8 @@ impl MyRadioApp {
             ctx: ctx.clone(),
             tray,
             hotkeys,
+            hotkey_capture: None,
+            hotkey_msg: None,
             window_visible: true,
             quitting: false,
         };
@@ -531,6 +553,86 @@ impl MyRadioApp {
             self.ctx.style_mut_of(theme, |style| {
                 crate::ui::theme::apply_accent(&mut style.visuals, &self.cfg.accent_color);
             });
+        }
+    }
+
+    /// 目前生效的快捷鍵綁定(action, label, 顯示字串)— 設定頁用(SY-002.F4)。
+    pub fn hotkey_bindings_display(&self) -> Vec<(String, String, String)> {
+        crate::hotkeys::resolve_bindings(&self.cfg.hotkeys)
+            .into_iter()
+            .map(|(a, l, hk)| (a, l, hk.to_string()))
+            .collect()
+    }
+
+    /// 開始重綁(SY-002.F4):暫時解除全部全域登記,讓視窗收得到按鍵。
+    pub fn start_hotkey_capture(&mut self, action: &str) {
+        self.hotkey_capture = Some(action.to_string());
+        self.hotkey_msg = None;
+        self.rebuild_hotkeys(vec![]);
+    }
+
+    /// 取消重綁(Esc):恢復原登記。
+    pub fn cancel_hotkey_capture(&mut self) {
+        self.hotkey_capture = None;
+        let bindings = self.resolved_bindings_vec();
+        self.rebuild_hotkeys(bindings);
+    }
+
+    /// 提交擷取結果:寫入 config + 重登記;登記失敗 → 保留舊值(SY-002.F4)。
+    pub fn commit_hotkey_capture(&mut self, action: &str, hk: global_hotkey::hotkey::HotKey) {
+        let Some(action) = crate::hotkeys::ACTIONS.iter().find(|(a, _)| *a == action) else {
+            return;
+        };
+        let label = action.1;
+        let old = self.cfg.hotkeys.insert(action.0.to_string(), hk.to_string());
+        self.save_cfg();
+        let failed = self.rebuild_hotkeys(self.resolved_bindings_vec());
+        if failed.iter().any(|l| l == label) {
+            // F4:登記失敗(被佔用)→ 還原舊值再登記一次。
+            match old {
+                Some(s) => {
+                    self.cfg.hotkeys.insert(action.0.to_string(), s);
+                }
+                None => {
+                    self.cfg.hotkeys.remove(action.0);
+                }
+            }
+            self.save_cfg();
+            self.rebuild_hotkeys(self.resolved_bindings_vec());
+            self.hotkey_msg = Some(format!("「{label}」登記失敗(可能被其他程式佔用),已保留原設定"));
+        } else {
+            self.hotkey_msg = Some(format!("「{label}」快捷鍵已更新"));
+        }
+        self.hotkey_capture = None;
+    }
+
+    /// 恢復預設快捷鍵(SY-002.F5)。
+    pub fn reset_hotkeys(&mut self) {
+        self.cfg.hotkeys.clear();
+        self.save_cfg();
+        self.rebuild_hotkeys(self.resolved_bindings_vec());
+        self.hotkey_msg = Some("已恢復預設快捷鍵".into());
+    }
+
+    fn resolved_bindings_vec(&self) -> Vec<(String, global_hotkey::hotkey::HotKey)> {
+        crate::hotkeys::resolve_bindings(&self.cfg.hotkeys)
+            .into_iter()
+            .map(|(a, _, hk)| (a, hk))
+            .collect()
+    }
+
+    /// 以給定綁定重建 manager(舊 manager Drop 即解除舊登記)。
+    /// 回傳登記失敗的動作 label 清單。
+    fn rebuild_hotkeys(&mut self, bindings: Vec<(String, global_hotkey::hotkey::HotKey)>) -> Vec<String> {
+        match HotkeyManager::new_with_bindings(self.controls.clone(), bindings) {
+            Some((mgr, failed)) => {
+                self.hotkeys = Some(mgr);
+                failed
+            }
+            None => {
+                self.hotkeys = None;
+                Vec::new()
+            }
         }
     }
 

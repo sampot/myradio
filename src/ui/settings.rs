@@ -11,6 +11,27 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
 
     let mut close = false;
 
+    // 重綁擷取(SY-002.F4):全域登記已暫停,視窗按鍵即為新綁定。
+    let was_capturing = app.hotkey_capture.is_some();
+    if let Some(action) = app.hotkey_capture.clone() {
+        let events: Vec<egui::Event> = ctx.input(|i| i.events.clone());
+        if let Some((key, mods)) = crate::hotkeys::extract_key_press(&events) {
+            if key == egui::Key::Escape {
+                app.cancel_hotkey_capture();
+            } else {
+                match crate::hotkeys::binding_from_capture(key, mods) {
+                    Ok(hk) => app.commit_hotkey_capture(&action, hk),
+                    Err(crate::hotkeys::CaptureError::UnsupportedKey) => {
+                        app.hotkey_msg = Some("此按鍵不支援,請按其他鍵(Esc 取消)".into());
+                    }
+                    Err(crate::hotkeys::CaptureError::NoModifiers) => {
+                        app.hotkey_msg = Some("至少需要一個修飾鍵(⌘/Ctrl/Alt/Shift)".into());
+                    }
+                }
+            }
+        }
+    }
+
     egui::Window::new("設定")
         .collapsible(false)
         .resizable(false)
@@ -175,6 +196,38 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
             }
             ui.add_space(8.0);
 
+            // --- 快捷鍵 (SY-002.F4/F5) ---
+            ui.strong("快捷鍵");
+            ui.add_space(2.0);
+            for (action, label, display) in app.hotkey_bindings_display() {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&label).strong());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let capturing = app.hotkey_capture.as_deref() == Some(action.as_str());
+                        if ui
+                            .small_button(if capturing { "擷取中…" } else { "重新綁定" })
+                            .clicked()
+                            && !capturing
+                        {
+                            app.start_hotkey_capture(&action);
+                        }
+                        ui.label(RichText::new(if capturing {
+                            "按下新快捷鍵…(Esc 取消)".to_string()
+                        } else {
+                            display
+                        })
+                        .monospace());
+                    });
+                });
+            }
+            if ui.small_button("恢復預設").clicked() {
+                app.reset_hotkeys();
+            }
+            if let Some(msg) = app.hotkey_msg.clone() {
+                ui.label(RichText::new(msg).small().weak());
+            }
+            ui.add_space(8.0);
+
             // --- 關於 ---
             ui.strong("關於");
             ui.add_space(2.0);
@@ -195,7 +248,8 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
     if close {
         app.settings.open = false;
     }
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    // 擷取中的 Esc 用於取消重綁,不關閉視窗。
+    if !was_capturing && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         app.settings.open = false;
     }
 }
