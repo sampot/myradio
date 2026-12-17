@@ -11,7 +11,7 @@ sources: [SPEC.md v0.2 §6.7(legacy), ADR-001]
 
 ## Summary
 
-深淺色調性:P0 跟隨系統;手動切換與自訂強調色為 P1(未實作)。
+深淺色調性:跟隨系統(P0)、手動切換與強調色 presets(v0.3.0)。
 
 ## Requirements
 
@@ -32,13 +32,16 @@ sources: [SPEC.md v0.2 §6.7(legacy), ADR-001]
 ## Acceptance
 
 - [x] 手動驗收(v0.1.0:系統深淺切換跟隨)
+- [x] 主題三態 UI(跟隨系統/深色/淺色)立即生效並持久化(v0.3.0 手動驗收)
+- [x] 強調色 presets(6 色)選擇、立即生效並持久化(v0.3.0 手動驗收)
 
 ## Status & gaps
 
-- P0 已實作;F2(P1)未實作 — `impl: done` 僅涵蓋 F1,P1 項目實作時更新本檔。
-- 2026-12-17:F2 明細化為 F3(主題三態 UI)/F4(強調色 presets),v0.3.0
-  新增條款(proposal),未實作。現況:主題覆寫僅能改 config.json
-  (`theme` 欄位 system|dark|light,app.rs 已消費)。
+- 已實作。v0.1.0:F1(跟隨系統);v0.3.0(T8):F3(設定頁主題三態)、
+  F4(強調色 6 色預置色盤 + 預設,施加於 selection/active/open;
+  config `accent_color`,未知 key 清空;每幀補回防 visuals 重建)。
+- F4 施加點限 selection/active/open 背景;細部 widget 色彩(如滑桿)
+  未覆寫 — 維持 egui 預設,必要時再擴。
 
 ## Open questions
 
