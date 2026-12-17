@@ -42,6 +42,9 @@ sources: [SPEC.md v0.2 §6.7(legacy), ADR-001]
   config `accent_color`,未知 key 清空;每幀補回防 visuals 重建)。
 - F4 施加點限 selection/active/open 背景;細部 widget 色彩(如滑桿)
   未覆寫 — 維持 egui 預設,必要時再擴。
+- 2026-12-18:空/未知 accent key 的回落語意由「egui 預設」變更為
+  「spotify 綠 #1DB954」(UI-006.F6);施加點已擴為全套設計令牌
+  (UI-006.F1 apply_tokens)。
 
 ## Open questions
 

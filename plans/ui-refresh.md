@@ -1,6 +1,6 @@
 # Plan: UI-006/UI-007/UI-001.F7/UI-002.F4 視覺美化(Spotify 風格)
 
-> Status: in progress | Spec: [UI-006](../specs/ui/UI-006-visual-design-language.md)、[UI-007](../specs/ui/UI-007-station-covers.md)、[UI-001](../specs/ui/UI-001-main-window.md)、[UI-002](../specs/ui/UI-002-player-bar.md) | ADRs: none
+> Status: done(手動驗收待跑)| Spec: [UI-006](../specs/ui/UI-006-visual-design-language.md)、[UI-007](../specs/ui/UI-007-station-covers.md)、[UI-001](../specs/ui/UI-001-main-window.md)、[UI-002](../specs/ui/UI-002-player-bar.md) | ADRs: none
 > A plan describes **how**, and adds no requirements; new behavior means
 > changing the spec first.
 
@@ -79,8 +79,8 @@ Requirements covered by this plan:
 - [x] T5 (UI-002.F4 + UI-006.F5) 播放列新版面 + LIVE 徽章 + 等化器
 - [x] T6 (UI-006.F1) 搜尋面板/設定/編輯器套用 tokens(語意色收編
       theme::semantic;preset 色票與執行期依賴除外)
-- [ ] T7 write-back:各 spec `impl`、Acceptance 勾選、Status & gaps、
-      specs/README 索引狀態
+- [x] T7 write-back:各 spec `impl`、Acceptance 勾選、Status & gaps、
+      specs/README 索引狀態(手動驗收項目保留未勾,待使用者跑 GUI)
 
 ## Verify
 

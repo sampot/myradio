@@ -40,8 +40,8 @@ sources: [SPEC.md v0.2 §6.1/§6.2(legacy), ADR-001]
 
 ## Status & gaps
 
-- F1/F3–F6 已實作。F7(側邊導航)未實作(visual refresh 批次);
-  清單列卡片化見 UI-006.F2。
+- F1/F3–F6 已實作。F7(側邊導航)已實作(2026-12-18,src/ui/nav.rs,
+  手動驗收待跑);清單列卡片化見 UI-006.F2。
 
 ## Open questions
 
