@@ -35,6 +35,7 @@
 | [UI-002](ui/UI-002-player-bar.md) | 播放列與狀態顯示 | ui | accepted | done |
 | [UI-003](ui/UI-003-station-editor.md) | 電台編輯器(dialog) | ui | accepted | done |
 | [UI-004](ui/UI-004-theme.md) | 主題 | ui | accepted | done(F1;F2 為 P1) |
+| [UI-005](ui/UI-005-dialog-close.md) | 對話框關閉互動(ESC 與視覺點擊) | ui | accepted | done |
 | [SY-001](system/SY-001-tray.md) | 系統匣 | system | accepted | done |
 | [SY-002](system/SY-002-hotkeys.md) | 全域快捷鍵 | system | accepted | done |
 | [SY-003](system/SY-003-persistence.md) | 資料持久化 | system | accepted | done |

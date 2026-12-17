@@ -141,8 +141,13 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
             // --- results ---
             let count = app.search.results.len();
             let rows: Vec<_> = app.search.results.clone();
+            // 保留底部「關閉」頁腳空間:auto_shrink([false, false]) 的捲動區
+            // 會吃光剩餘高度,不預留則頁腳被推出視窗底緣裁掉(UI-005.F2)。
+            const FOOTER_H: f32 = 56.0;
+            let scroll_h = (ui.available_height() - FOOTER_H).max(80.0);
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
+                .max_height(scroll_h)
                 .show(ui, |ui| {
                     for (i, s) in rows.into_iter().enumerate() {
                         ui.horizontal(|ui| {
@@ -175,14 +180,25 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
                             });
                         });
                     }
+                    // 「載入更多」隨結果底端(放在捲動區外同樣會被裁掉)。
+                    if count >= SEARCH_PAGE as usize {
+                        ui.separator();
+                        if ui.button("載入更多…").clicked() {
+                            load_more = true;
+                        }
+                    }
                 });
 
-            if count >= SEARCH_PAGE as usize {
-                ui.separator();
-                if ui.button("載入更多…").clicked() {
-                    load_more = true;
+            // UI-005.F2:視覺點擊關閉(與設定頁「關閉」按鈕一致)。
+            ui.separator();
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(egui::Button::new("關閉").min_size(egui::vec2(80.0, 24.0)))
+                    .clicked()
+                {
+                    close = true;
                 }
-            }
+            });
         });
 
     if let Some(i) = import {

@@ -56,6 +56,11 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
         });
     });
 
+    // UI-005.F1:ESC 關閉(與「取消」同語義:丟棄未儲存輸入)。
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        close = true;
+    }
+
     if save && app.save_editor() {
         close = true; // save_editor() reloaded the list and cleared errors on success
     }
