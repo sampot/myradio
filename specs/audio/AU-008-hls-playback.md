@@ -1,0 +1,83 @@
+---
+id: AU-008
+title: HLS 串流播放
+domain: audio
+status: proposal
+impl: todo
+sources: [v0.3.0 產品規劃(2026-12-17 路線 A 決策), ADR-001]
+---
+
+# AU-008 HLS 串流播放
+
+## Summary
+
+讓 `.m3u8`(HLS)電台可播放:自製播放清單解析與段下載、MPEG-TS
+audio-only 解多工餵入現有 symphonia 解碼管線、fMP4/CMAF 段走 symphonia
+isomp4。**明確不採用 ffmpeg/外部程式/GPL 函式庫**(路線決策見 ADR-002)。
+範圍限 audio-only live/VOD 語義;LL-HLS、DASH、AES-128 解密、多音軌手動
+切換、影片、字幕不在本版範圍。
+
+## Requirements
+
+### Functional requirements
+
+- **AU-008.F1**(MUST)清單識別與解析:URL 含 `.m3u8` 或回應 Content-Type 為
+  `application/x-mpegURL`/`application/vnd.apple.mpegurl` 即走 HLS 路徑。
+  master playlist:有 `EXT-X-MEDIA`(AUDIO 群組)選音訊 rendition,否則選
+  `BANDWIDTH` 最高的 variant;media playlist:解析 `#EXTINF`/`#EXT-X-TARGETDURATION`/
+  `#EXT-X-MEDIA-SEQUENCE`/段 URI(相對路徑正確解析)。格式錯誤 → AU-006 錯誤分類。
+- **AU-008.F2**(MUST)段下載與直播追蹤:依序下載區段(沿用既有 HTTP 紀律:
+  逾時、識別 UA);live 清單依 target duration 週期重新整理(滑動窗口、
+  MEDIA-SEQUENCE 遞增追蹤);區段失敗以指數退避重試(AU-003 語義),窮盡後
+  進入重連狀態,使用者操作可取消。
+- **AU-008.F3**(MUST)TS 區段解多工(audio-only):188-byte 封包同步(0x47)、
+  PAT/PMT 解析、選出音訊 PID(stream_type 0x0F=AAC ADTS、0x03/0x04=MP3)、
+  PES 重組剝出基本流 → 餵現有 symphonia 解碼路徑;影片/其他軌忽略。
+  跨區段接縫以訊框自足性對齊(ADTS/MP3 逐訊框);不實作 PCR 時鐘(輸出時序
+  由既有緩衝高/低水位吸收)。
+- **AU-008.F4**(SHOULD)fMP4/CMAF 區段(`EXT-X-MAP` + `.m4s`):init section +
+  media section 串接餵 symphonia isomp4 解碼;不可行時明確錯誤(AU-006),
+  不無聲失敗。
+- **AU-008.F5**(MUST)播放控制整合:HLS 電台與 ICY 電台共用同一 Command/Event
+  協議(播放/暫停/停止/換台/音量/五態狀態/重連);暫停=斷線丟緩衝(AU-001
+  語義);HLS 無 ICY metadata → 播放列降級顯示電台名(+codec/bitrate,同
+  AU-005 降級行為)。
+- **AU-008.F6**(MUST)移除「暫不支援」限制:`app.play_station` 的 HLS 攔棄
+  gate 移除;搜尋面板「HLS 暫不支援」標籤移除(改為一般顯示);AU-007.F2
+  自癒候選過濾解除 HLS 排除(修訂見 AU-007)。
+- **AU-008.F7**(SHOULD)加密串流(`EXT-X-KEY` AES-128 等):本版本不支援 →
+  明確錯誤提示(AU-006),不無限重試。
+
+### Non-functional requirements
+
+- **AU-008.N1**(SHOULD)起播延遲:按下播放至首次發聲 ≤ 3×#EXT-X-TARGETDURATION
+  + 網路時間(實測記錄;既有 NFR 見 SY-005)。
+- **AU-008.N2**(MUST)記憶體有界:區段緩衝沿用既有有界 ring buffer 語義,
+  長時間播放無無界成長(24h soak 準則見 SY-006)。
+
+## Acceptance
+
+- [ ] m3u8 解析單元測試(master 選台、media 解析、relative URI、live 刷新、錯誤格式)
+- [ ] 合成 TS 區段解多工單元測試(AAC ADTS 與 MP3 音軌、影片軌忽略、跨段接縫)
+- [ ] e2e(ignored):真實 HLS 電台播放 ≥ 10 分鐘無中斷
+- [ ] 搜尋入庫之 HLS 電台可直接播放;無「暫不支援」字樣;自癒候選含 HLS
+- [ ] 加密串流提示「不支援」且不無限重試
+
+## Status & gaps
+
+- 未實作。待 spike(spike-formats/)驗證 TS 解多工與 fMP4 路徑後定稿;
+  F4/F7 範圍以 spike 結果與 ADR-002 為準。
+
+## Open questions
+
+- Q1:fMP4/CMAF 路徑(F4)本版是否含?Options:含(spike 驗證 symphonia isomp4
+  可直接吃 init+media)/ 延後。Leaning:spike 通過即含,不通過延後至 backlog。
+- Q2:AES-128 解密(F7)延後是否可接受?Options:延後 / 本版含(RustCrypto
+  aes+cbc,体量小)。Leaning:延後(個人收聽遇到機率低,且多為無加密來源)。
+
+## Related
+
+- Specs: AU-001(暫停語義)、AU-003(重連)、AU-005(metadata 降級)、AU-006(錯誤)、
+  AU-007(自癒候選解除 HLS 排除)、SY-007(格式矩陣)、SY-010(網路紀律)
+- Charter: AGENTS.md Hard constraints(第 4 條:新依賴須 ADR-002)
+- ADRs: ADR-002(待立:路線與授權決策)

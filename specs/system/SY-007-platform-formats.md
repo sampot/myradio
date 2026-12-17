@@ -21,7 +21,7 @@ docs/FORMAT-MATRIX.md;不支援格式於 v0.2 池以 ffmpeg fallback 處理(P1)�
 - **SY-007.N1**(MUST)必支援格式:MP3(MPEG-1/2 Layer III)、AAC-LC(ADTS 與 MP4 容器)。
 - **SY-007.N2**(SHOULD)附加支援:FLAC、WAV、Vorbis(非廣播主流,有則支援)。
 - **SY-007.N3**(MUST)平台:macOS 11+(P0)、Windows 10(P0)、Linux pipewire/pulseaudio(P1)。
-- **SY-007.N4**(SHOULD)不支援格式(HLS/Opus/HE-AAC/AC-3):UI 明確標註,不無限重試(AU-006.F3);ffmpeg fallback 屬 P1。
+- **SY-007.N4**(SHOULD)不支援格式(AC-3 等罕見格式):UI 明確標註,不無限重試(AU-006.F3)。v0.3.0 修訂:HLS/Opus/HE-AAC 改為支援(AU-008/AU-009);ffmpeg fallback 不採用(ADR-002:寬容授權純 Rust 路線,無外部程式/無 GPL)。
 
 ### Functional requirements
 
@@ -37,6 +37,8 @@ docs/FORMAT-MATRIX.md;不支援格式於 v0.2 池以 ffmpeg fallback 處理(P1)�
 ## Status & gaps
 
 - `impl: partial`:HE-AAC 實際相容性待遇台驗證;ffmpeg fallback 未實作(P1)。
+- 2026-12-17:N4 修訂(v0.3.0 proposal 批次):HLS/Opus/HE-AAC 支援目標改由
+  AU-008/AU-009 承接;ffmpeg 路線由 ADR-002 否決。Acceptance N4 項於實作後更新。
 
 ## Open questions
 

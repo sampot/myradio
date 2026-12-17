@@ -20,7 +20,7 @@ sources: [SPEC.md v0.2 FR-14(legacy), ADR-001]
 ### Functional requirements
 
 - **AU-007.F1**(MUST)偵測:解碼路徑統計編碼框雜湊(FNV-1a)重複率;≥1024 框且重複率 ≥60% → 疑似循環片段。每 session 回報一次(`Event::StreamSuspectLoop`),非終止性、不中斷播放。
-- **AU-007.F2**(MUST)自癒:具 Radio Browser uuid 的電台 → 背景搜尋同名條目(v0.2.0:先查本地鏡像資料庫 SR-002,離線可用;本地無候選才降級遠端 SR-001;排除自身 uuid、當前播放 URL、HLS、無 resolved URL),自動切換至 clickcount 最高者並寫回資料庫。
+- **AU-007.F2**(MUST)自癒:具 Radio Browser uuid 的電台 → 背景搜尋同名條目(v0.2.0:先查本地鏡像資料庫 SR-002,離線可用;本地無候選才降級遠端 SR-001;排除自身 uuid、當前播放 URL、無 resolved URL),自動切換至 clickcount 最高者並寫回資料庫。
 - **AU-007.F3**(MUST)每電台每次執行上限一次自動切換(防「全部來源都壞」時抖動)。
 - **AU-007.F4**(SHOULD)狀態列顯示結果(已切換至替代來源/找不到替代來源/非 Radio Browser 來源無法自動處理)。
 
@@ -37,6 +37,8 @@ sources: [SPEC.md v0.2 FR-14(legacy), ADR-001]
 ## Status & gaps
 
 - 已實作(v0.1.1);v0.2.0 起自癒先查本地鏡像(SR-002)。
+- 2026-12-17:F2 候選過濾移除 HLS 排除(v0.3.0 AU-008.F6,proposal);
+  程式碼於 HLS 可播後隨 AU-008 實作生效(`app.rs` 自愈候選 filter)。
 
 ## Open questions
 

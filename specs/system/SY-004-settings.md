@@ -35,6 +35,10 @@ sources: [SPEC.md v0.2 FR-12(legacy), ADR-001]
 ## Status & gaps
 
 - P0 已實作;F2(P1)未實作。
+- 2026-12-17:F2 項目分工與時程 — 快捷鍵自訂 → SY-002.F4/F5、主題手動切換
+  → UI-004.F3/F4、開機啟動 → SY-011(均為 v0.3.0 計畫,proposal 批次);
+  語言/i18n 英文 UI 延後至 backlog(2026-12-17 產品決策:個人自用、章程
+  第 7 條 UI 為繁中)。
 
 ## Open questions
 
