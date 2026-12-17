@@ -360,6 +360,16 @@ pub fn run(
                                     *s *= g;
                                 }
                             }
+                            // AU-008.F3:高水位節流 — 供給快於消費時暫緩
+                            // (HLS 區段以網路速度送達,遠快於實時;不節流
+                            // 則環形緩衝頂滿丟最舊取樣 → audible 跳幀)。
+                            // 等待上限 5s:消費者若已消失(引擎拆毀)不死結。
+                            let high = buffer.capacity() / 4 * 3;
+                            let mut waited = std::time::Duration::ZERO;
+                            while buffer.filled() >= high && waited < std::time::Duration::from_secs(5) {
+                                std::thread::sleep(std::time::Duration::from_millis(5));
+                                waited += std::time::Duration::from_millis(5);
+                            }
                             buffer.push(&converted);
                         }
                     }

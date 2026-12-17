@@ -54,6 +54,11 @@ impl AudioBuffer {
         self.inner.lock().unwrap().q.len()
     }
 
+    /// Total capacity in samples (水位節流用,AU-008.F3)。
+    pub fn capacity(&self) -> usize {
+        self.inner.lock().unwrap().cap
+    }
+
     /// Total samples dropped due to overflow.
     pub fn dropped(&self) -> u64 {
         self.inner.lock().unwrap().dropped
