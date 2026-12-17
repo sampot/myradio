@@ -28,7 +28,7 @@
 | [AU-009](audio/AU-009-extended-codecs.md) | 擴充解碼支援(Opus / HE-AAC) | audio | accepted | todo |
 | [LI-001](library/LI-001-station-management.md) | 電台庫管理 | library | accepted | done |
 | [LI-002](library/LI-002-favorites-history.md) | 我的最愛與最近收聽 | library | accepted | done |
-| [LI-003](library/LI-003-import-export.md) | 電台清單匯入/匯出與去重強化 | library | accepted | todo |
+| [LI-003](library/LI-003-import-export.md) | 電台清單匯入/匯出與去重強化 | library | accepted | done |
 | [SR-001](search/SR-001-search.md) | 電台搜尋(本地優先) | search | accepted | done |
 | [SR-002](search/SR-002-local-mirror.md) | 本地目錄鏡像與內建初始資料庫 | search | accepted | done |
 | [UI-001](ui/UI-001-main-window.md) | 主視窗與電台清單 | ui | accepted | done |

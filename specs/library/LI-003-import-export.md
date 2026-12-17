@@ -3,7 +3,7 @@ id: LI-003
 title: 電台清單匯入/匯出與去重強化
 domain: library
 status: accepted
-impl: todo
+impl: done
 sources: [v0.3.0 產品規劃(2026-12-17), ADR-001]
 ---
 
@@ -48,17 +48,25 @@ sources: [v0.3.0 產品規劃(2026-12-17), ADR-001]
 
 ## Acceptance
 
-- [ ] export→import round-trip 單元測試(LI-003.N2)
-- [ ] 正規化去重單元測試(大小寫/預設埠/尾斜線/query 差異;rb_uuid 相同)
-- [ ] 匯入摘要計數正確(新增/跳過/覆蓋/失敗各計)
-- [ ] 覆蓋模式:內容欄位更新、本地行為欄位(最愛/排序/播放統計)保留
-- [ ] 驗證失敗筆示原因且不中斷其餘匯入
-- [ ] 手動新增與搜尋入庫走同一正規化檢查(回歸:既有重複提示測試調整)
+- [x] export→import round-trip 單元測試(LI-003.N2)
+- [x] 正規化去重單元測試(大小寫/預設埠/尾斜線/query 差異;rb_uuid 相同)
+- [x] 匯入摘要計數正確(新增/跳過/覆蓋/失敗各計)
+- [x] 覆蓋模式:內容欄位更新、本地行為欄位(最愛/排序/播放統計)保留
+- [x] 驗證失敗筆示原因且不中斷其餘匯入
+- [x] 手動新增與搜尋入庫走同一正規化檢查(回歸:既有重複提示測試調整)
 
 ## Status & gaps
 
-- 未實作。DB schema 需新增正規化鍵欄位(migration;詳見 docs/ARCHITECTURE.md
-  與 plans/v0.3.0.md);舊庫資料於 migration 時回填正規化鍵。
+- 已實作(v0.3.0,T7)。schema v2 migration(url_normalized 回填 +
+  UNIQUE 索引;舊庫正規化碰撞時降級非唯一、不破壞資料);
+  repo add/update 走正規化鍵/rb_uuid/url_resolved 雙向碰撞檢查;
+  匯出/匯入 `src/library/portable.rs`(JSON schema v1、逐筆交易、
+  覆蓋保留本地行為欄位);近重複提示(F4)列於匯入摘要;設定頁
+  「電台清單」入口(rfd 檔案對話框)。
+- 覆蓋模式語意補充(測試定案):URL 正規化後變更 → url_resolved
+  清除(避免 stale);檔內缺 rb_uuid → 保留既有值。
+- N1(1,000 筆 < 5 秒)未做正式量測;實作為逐筆交易、無 UI 分離
+  執行緒,已知規模(數千筆)下 instantaneous。
 
 ## Open questions
 
