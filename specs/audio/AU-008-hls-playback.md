@@ -65,19 +65,21 @@ isomp4。**明確不採用 ffmpeg/外部程式/GPL 函式庫**(路線決策見 A
 
 ## Status & gaps
 
-- 未實作。待 spike(spike-formats/)驗證 TS 解多工與 fMP4 路徑後定稿;
-  F4/F7 範圍以 spike 結果與 ADR-002 為準。
+- 未實作。路線已定案(ADR-002,2026-12-17:自製 m3u8/TS、無外部程式);
+  解碼依賴已驗證(AU-009 spike,ADR-002)。待辦:T4 HLS 原型(spike-formats/)
+  驗證 TS 解多工與 fMP4 路徑;F4 範圍以 spike 結果定案(見 Open questions)。
 
 ## Open questions
 
 - Q1:fMP4/CMAF 路徑(F4)本版是否含?Options:含(spike 驗證 symphonia isomp4
   可直接吃 init+media)/ 延後。Leaning:spike 通過即含,不通過延後至 backlog。
-- Q2:AES-128 解密(F7)延後是否可接受?Options:延後 / 本版含(RustCrypto
-  aes+cbc,体量小)。Leaning:延後(個人收聽遇到機率低,且多為無加密來源)。
+  → 待 T4 spike 定案(isomp4 解一般 MP4 已驗證;fMP4 init+media 串接未驗證)。
+- Q2:AES-128 解密(F7)延後是否可接受?→ **已定案(2026-12-17)**:延後;
+  本版遇加密串流明確提示不支援、不無限重試(F7 現行文字)。
 
 ## Related
 
 - Specs: AU-001(暫停語義)、AU-003(重連)、AU-005(metadata 降級)、AU-006(錯誤)、
   AU-007(自癒候選解除 HLS 排除)、SY-007(格式矩陣)、SY-010(網路紀律)
-- Charter: AGENTS.md Hard constraints(第 4 條:新依賴須 ADR-002)
-- ADRs: ADR-002(待立:路線與授權決策)
+- Charter: AGENTS.md Hard constraints(第 4 條:放寬章程須先立 ADR)
+- ADRs: ADR-002(路線與授權決策,2026-12-17 已立)

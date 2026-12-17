@@ -51,16 +51,22 @@ Fraunhofer 授權,皆非 GPL、靜態編入、無執行期外部程式);授權�
 
 ## Status & gaps
 
-- 未實作。待 spike 驗證:adapter crate 可用性、libopus/fdk-aac 原始碼
-  vendored 三平台建置、fdk-aac 授權條款研讀;結果回填 ADR-002 與本檔。
+- 未實作。Spike 已完成(2026-12-17,`spike-formats/`,數據見 ADR-002):
+  - FDK 解 AAC-LC(ADTS/MP4 fixture)+ 真實 AAC+ 串流 SBR 生效
+    (核心 22050Hz → 輸出 44100Hz);Opus adapter 解真實 OGG 串流通過;
+    原生 MP3 回歸通過;整合配方 = 自建 CodecRegistry(FDK 註冊
+    `Tier::Preferred` 接管全部 AAC + OpusDecoder)。
+  - 待辦:主線 `src/audio/decode.rs` 整合(M3)、三平台 CI 建置驗證、
+    M0 AAC-LC 真實電台回歸。
 
 ## Open questions
 
-- Q1:fdk-aac(Fraunhofer)授權是否允許個人使用與隨 app 散布?Options:
-  可(讀條款確認附署名/來源声明义务)/ 不可(→ F2 retired)。Leaning:讀完
-  條款由 ADR-002 定案;不可接受時 HE-AAC 延後、不卡 Opus/HLS。
-- Q2:TS 內封裝 Opus(罕見 stream_type)是否支援?Options:不支援 / 支援。
-  Leaning:不支援(極罕見,遇台再議)。
+- Q1:fdk-aac(Fraunhofer)授權是否可接受?→ **已定案(ADR-002,2026-12-17)**:
+  BSD 式特別條款、非 GPL;個人使用無障礙;二元散布須保留授權全文並免費
+  提供原始碼(fdk-aac-sys crate 公開原始碼可滿足);無專利授權(個人收聽
+  風險低,可單獨回退)。
+- Q2:TS 內封裝 Opus(罕見 stream_type)?→ **定案:不支援**(極罕見,
+  遇台再議;AU-008 TS 解多工僅 AAC/MP3)。
 
 ## Related
 

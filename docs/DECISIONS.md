@@ -27,3 +27,54 @@
   - 舊 FR-NN/NFR-NN 永久退役,不再引用;新需求一律 `<PREFIX>-NNN.Fn`。
   - SDD 前的既存測試未逐一標註 spec ID,於觸及時補(見 PROCESS.md §4)。
   - `PLAN.md` 保留為歷史里程碑記錄;新計畫寫 `plans/`。
+
+---
+
+## ADR-002:v0.3.0 格式擴張路線 — 自製 HLS + 寬容授權 C 解碼庫(無 ffmpeg、無 GPL)
+
+- 日期:2026-12-17
+- 狀態:accepted
+- 脈絡:SY-007 格式缺口實測(Radio Browser 收聽前 500 台):HLS 佔 13%、
+  AAC+(HE-AAC)佔 11%,且 HLS 電台本身大量使用 AAC+ — 兩者為同一缺口。
+  原 SPEC「ffmpeg fallback」路線與產品約束衝突(2026-12-17 使用者決策:
+  不依賴外部程式、不用 GPL 授權程式庫;選定路線 A:自製 HLS + 寬容授權
+  C 函式庫)。
+- 決策:
+  1. **Opus**:`symphonia-adapter-libopus` 0.3(MIT/Apache-2.0)→
+     `opusic-sys` 0.7(捆綁 libopus 1.6.1 原始碼,BSD-3-Clause,cmake 建置,
+     default feature `bundled`)。
+  2. **HE-AAC/AAC+**:`symphonia-adapter-fdk-aac` 0.2(MIT/Apache-2.0,含
+     MPL-2.0 衍生物)→ `fdk-aac` 0.8 → `fdk-aac-sys` 0.5(捆綁 Fraunhofer
+     FDK AAC C++ 原始碼,`cc` crate 編譯,含 libSBRdec/SBR 上取樣)。FDK
+     授權為 BSD 式特別條款(**非 GPL**):允許免費重散布;二元散布須保留
+     授權全文、並免費提供原始碼予接收者;不得以 Fraunhofer 名義背書;
+     **無專利授權**(no patent grant)。
+  3. **HLS**:自製 — m3u8 解析 + 段下載 + MPEG-TS audio-only 解多工 →
+     現有 symphonia 管線;fMP4 段走 symphonia isomp4;不引入任何外部
+     player/ffmpeg。需求見 AU-008。
+  4. **整合方式**:自建 `CodecRegistry` — `register_enabled_codecs`(原生)
+     + FDK `AacDecoder` 註冊於 `Tier::Preferred`(接管全部 AAC profile)
+     + Opus `OpusDecoder`;解碼一律 `registry.make_audio_decoder`,
+     不再用 `symphonia::default::get_codecs()`。原生 AAC 留 Standard tier 備援。
+  5. **「純 Rust」識別調整為「執行期無外部程式、無 GPL」**:C/C++ 解碼庫
+     靜態編入單一 executable(libopus BSD-3、FDK AAC BSD 式特別條款),
+     app 本體與 UI/管線仍為純 Rust。
+- Spike 驗證(2026-12-17,`spike-formats/`,macOS 本機):
+  - 單元測試 5/5:FDK 解 AAC-LC fixture(ADTS 與 MP4 容器)、Opus adapter
+    解 OGG fixture、原生 MP3 回歸通過、WAV 輸出正常。
+  - 真實串流實測:walmradio `classic_opus`(OGG 48kHz 立體聲)解碼通過;
+    Süper FM / Nrj Hits(AAC+ 64k/128k)核心 22050Hz → 解碼輸出 44100Hz,
+    **SBR 高頻重構確認生效**。
+  - 建置依賴:C/C++ 編譯器 + cmake(libopus bundled);Windows/Linux 由
+    CI 三平台 `build --workspace` 驗證(本地 macOS 通過;push 後確認)。
+- 後果:
+  - 公開發布(二元散布)須履行 FDK 授權義務:保留授權全文(第三方聲明檔)
+    + 免費提供 FDK 原始碼予接收者(`fdk-aac-sys` crate 原始碼公開散布,
+    可滿足);libopus 為 BSD-3(保留版權聲明)。個人使用無任何障礙。
+  - **無專利授權**:本 ADR 不構成專利評估;實務上 AAC 基礎專利多已過期,
+    HE-AAC/SBR 專利情境未逐一評估,個人收聽風險低。若日後顧慮,可單獨
+    移除 FDK 註冊回退(HE-AAC 降級為不支援提示),不影響其他部分。
+  - 所有 AAC(含 LC)改經 FDK:M0 AAC-LC 測試電台需回歸(spike fixture
+    已覆蓋 LC ADTS/MP4;主線整合時再跑真實電台)。
+  - 本機開發新增 cmake 依賴;CI build/test 時間增加(C/C++ 編譯)。
+  - `plans/v0.3.0.md` M3 之解碼整合照此路線執行。
