@@ -35,6 +35,8 @@ pub struct Config {
     pub rb_auto_sync: bool,
     /// 自動同步間隔(天;1–90,載入時 clamp)
     pub rb_sync_days: u32,
+    /// 開機啟動(SY-011.F1;預設關。啟動時以系統實際登記為準對齊)
+    pub autostart: bool,
     pub window: WindowConfig,
 }
 
@@ -63,6 +65,7 @@ impl Default for Config {
             last_station_id: None,
             rb_auto_sync: true,
             rb_sync_days: 7,
+            autostart: false,
             window: WindowConfig::default(),
         }
     }

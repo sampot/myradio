@@ -11,6 +11,7 @@ use crossbeam_channel::{unbounded, Receiver, bounded};
 use crate::audio::{AudioEngine, Command, Event, PlayerState, StationRef};
 use crate::config::Config;
 use crate::controls::AppControls;
+use crate::autostart::{self, Backend as _};
 use crate::hotkeys::HotkeyManager;
 use crate::library::{portable, NewStation, Station, StationRepo};
 use crate::search::{localdb, seed, sync as rbsync, SearchStation, SearchParams, client as rb};
@@ -51,6 +52,9 @@ pub enum SearchStatus {
 pub struct SettingsState {
     pub open: bool,
 }
+
+/// 開機啟動的 login item 名稱(SY-011;macOS 顯示於「登入項」)。
+pub const AUTOSTART_APP_NAME: &str = "MyRadio";
 
 /// Outcome of a worker-thread search.
 enum SearchOutcome {
@@ -196,6 +200,8 @@ pub struct MyRadioApp {
     pub hotkey_capture: Option<String>,
     /// 快捷鍵動作的結果/錯誤訊息(設定頁顯示)。
     pub hotkey_msg: Option<String>,
+    /// 開機啟動的狀態/錯誤訊息(SY-011.F3;設定頁顯示)。
+    pub autostart_msg: Option<String>,
     window_visible: bool,
     /// Set when the user explicitly quits (bypasses close→tray).
     quitting: bool,
@@ -204,7 +210,7 @@ pub struct MyRadioApp {
 impl MyRadioApp {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
-        cfg: Config,
+        mut cfg: Config,
         repo: StationRepo,
         engine: AudioEngine,
         mut repo_warning: Option<String>,
@@ -261,6 +267,32 @@ impl MyRadioApp {
             });
         }
 
+        // 開機啟動(SY-011):開關狀態以系統實際登記為準(重啟後一致);
+        // 機制不可用 → 回落關閉 + 提示(F3)。
+        let autostart_msg = match autostart::SystemBackend::new(AUTOSTART_APP_NAME) {
+            Ok(mut backend) => match backend.is_enabled() {
+                Ok(actual) => {
+                    if cfg.autostart != actual {
+                        cfg.autostart = actual;
+                        if let Err(e) = cfg.save() {
+                            tracing::error!(error = %e, "config save failed (autostart sync)");
+                        }
+                    }
+                    None
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "autostart state unreadable");
+                    cfg.autostart = false;
+                    Some(format!("開機啟動狀態無法讀取:{e}"))
+                }
+            },
+            Err(e) => {
+                tracing::warn!(error = %e, "autostart unavailable");
+                cfg.autostart = false;
+                Some(format!("開機啟動不可用:{e}"))
+            }
+        };
+
         let (heal_tx, heal_rx) = bounded::<HealOutcome>(8);
         let rb_db = localdb::default_path();
         let rb_info = rb_db.as_deref().and_then(localdb::info);
@@ -314,6 +346,7 @@ impl MyRadioApp {
             hotkeys,
             hotkey_capture: None,
             hotkey_msg: None,
+            autostart_msg,
             window_visible: true,
             quitting: false,
         };
@@ -612,6 +645,27 @@ impl MyRadioApp {
         self.save_cfg();
         self.rebuild_hotkeys(self.resolved_bindings_vec());
         self.hotkey_msg = Some("已恢復預設快捷鍵".into());
+    }
+
+    /// 開機啟動開關(SY-011.F1/F3):立即套用系統並持久化;
+    /// 機制失敗 → 開關回落關閉 + 提示,不崩潰。
+    pub fn set_autostart(&mut self, v: bool) {
+        let result = autostart::SystemBackend::new(AUTOSTART_APP_NAME)
+            .and_then(|mut b| autostart::sync_desired(v, &mut b));
+        match result {
+            Ok(actual) => {
+                tracing::info!(autostart = actual, "autostart applied");
+                self.cfg.autostart = actual;
+                self.save_cfg();
+                self.autostart_msg = None;
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "autostart apply failed");
+                self.cfg.autostart = false; // F3:回落為關閉
+                self.save_cfg();
+                self.autostart_msg = Some(format!("開機啟動設定失敗,已回落為關閉:{e}"));
+            }
+        }
     }
 
     fn resolved_bindings_vec(&self) -> Vec<(String, global_hotkey::hotkey::HotKey)> {

@@ -58,6 +58,14 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
                         .weak(),
                 );
             }
+            // 開機啟動(SY-011.F1)
+            let mut as_on = app.cfg.autostart;
+            if ui.checkbox(&mut as_on, "開機啟動(登入時執行)").changed() {
+                app.set_autostart(as_on);
+            }
+            if let Some(msg) = app.autostart_msg.clone() {
+                ui.label(RichText::new(msg).small().weak());
+            }
             ui.add_space(8.0);
 
             // --- 外觀 (UI-004.F3/F4) ---
