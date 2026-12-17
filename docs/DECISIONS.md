@@ -78,3 +78,13 @@
     已覆蓋 LC ADTS/MP4;主線整合時再跑真實電台)。
   - 本機開發新增 cmake 依賴;CI build/test 時間增加(C/C++ 編譯)。
   - `plans/v0.3.0.md` M3 之解碼整合照此路線執行。
+- 補記(2026-12-17,T4 HLS 原型,`spike-formats/`):
+  - m3u8 解析(master/media、BANDWIDTH 選台、相對/root-relative URI、
+    EXT-X-KEY/MAP/BYTERANGE 偵測)與 MPEG-TS audio-only 解多工
+    (PAT/PMT → 音訊 PID → PES 重組 → ES)實作完成;單元測試 10/10。
+  - 真實電台 e2e 通過:BBC Radio 4 48k(HE-AAC mp4a.40.5 經 TS 封裝,
+    SBR 核心 22050Hz → 輸出 44100Hz)、FIP(AAC-LC 經 TS、root-relative
+    區段 URI)— master → variant → 段 → TS → ES → FDK 全鏈路驗證。
+  - fMP4(AU-008.F4):init section + media section 串接可由 symphonia
+    isomp4 直接解碼(ffmpeg empty_moov 分段 fixture 驗證)→ **F4 本版
+    含**;M3 主線整合時再以真實 fMP4 電台覆驗。

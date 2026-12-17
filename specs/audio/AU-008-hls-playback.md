@@ -65,15 +65,16 @@ isomp4。**明確不採用 ffmpeg/外部程式/GPL 函式庫**(路線決策見 A
 
 ## Status & gaps
 
-- 未實作。路線已定案(ADR-002,2026-12-17:自製 m3u8/TS、無外部程式);
-  解碼依賴已驗證(AU-009 spike,ADR-002)。待辦:T4 HLS 原型(spike-formats/)
-  驗證 TS 解多工與 fMP4 路徑;F4 範圍以 spike 結果定案(見 Open questions)。
+- 未實作(主線)。Spike 完成(2026-12-17,T4,`spike-formats/`;數據見
+  ADR-002 補記):m3u8 解析、TS audio-only 解多工、fMP4 init+media 串接
+  皆驗證通過;真實電台 e2e(BBC HE-AAC、FIP AAC-LC)通過。
+  待辦:M3 主線實作(AU-008.F1–F7)+ 真實 fMP4 電台覆驗。
 
 ## Open questions
 
-- Q1:fMP4/CMAF 路徑(F4)本版是否含?Options:含(spike 驗證 symphonia isomp4
-  可直接吃 init+media)/ 延後。Leaning:spike 通過即含,不通過延後至 backlog。
-  → 待 T4 spike 定案(isomp4 解一般 MP4 已驗證;fMP4 init+media 串接未驗證)。
+- Q1:fMP4/CMAF 路徑(F4)本版是否含?→ **已定案(2026-12-17,T4 spike)**:
+  含 — symphonia isomp4 可直接吃 init+media 串接(fixture 驗證);
+  M3 整合時以真實 fMP4 電台覆驗,不可行再降級明確錯誤(F4 現行文字)。
 - Q2:AES-128 解密(F7)延後是否可接受?→ **已定案(2026-12-17)**:延後;
   本版遇加密串流明確提示不支援、不無限重試(F7 現行文字)。
 
