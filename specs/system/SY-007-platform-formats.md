@@ -3,7 +3,7 @@ id: SY-007
 title: 平台與格式相容性
 domain: system
 status: accepted
-impl: partial
+impl: done
 sources: [SPEC.md v0.2 NFR-03(legacy)+ §7, ADR-001]
 ---
 
@@ -32,13 +32,14 @@ docs/FORMAT-MATRIX.md;不支援格式於 v0.2 池以 ffmpeg fallback 處理(P1)�
 - [x] N1:M0 實測通過(MP3 320k/48kHz、128k/44.1kHz;AAC-ADTS 128k/44.1kHz,見 docs/M0-RESULTS.md)
 - [x] N2:symphonia features 已啟用(`mp3 aac isomp4 flac vorbis ogg wav`)
 - [x] N3:macOS build/發布通過;三平台 CI build
-- [ ] N4:HE-AAC 遇台實測(M1 起記錄);HLS 標註已實作
+- [x] N4:HLS/Opus/HE-AAC 已支援(v0.3.0,AU-008/AU-009;HE-AAC 遇台
+      實測 = BBC Radio 4 e2e,2026-12-17);ffmpeg fallback 不採用(ADR-002)
 
 ## Status & gaps
 
-- `impl: partial`:HE-AAC 實際相容性待遇台驗證;ffmpeg fallback 未實作(P1)。
-- 2026-12-17:N4 修訂(v0.3.0 proposal 批次):HLS/Opus/HE-AAC 支援目標改由
-  AU-008/AU-009 承接;ffmpeg 路線由 ADR-002 否決。Acceptance N4 項於實作後更新。
+- v0.3.0(2026-12-17):N4 修訂落地 — HLS(AU-008)、Opus/HE-AAC(AU-009)
+  全部實作;矩陣更新見 docs/FORMAT-MATRIX.md。剩 AC-3 等罕見格式為
+  明確「不支援」提示(設計如此,非缺口)。
 
 ## Open questions
 

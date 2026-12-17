@@ -5,7 +5,28 @@
 格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/);
 版本號採 [SemVer](https://semver.org/lang/zh-TW/)。
 
-## [Unreleased]
+## [0.3.0] - 2026-12-17
+
+### 新增
+- **HLS(.m3u8)串流播放** — 自建播放清單解析與 MPEG-TS audio-only 解多工
+  (純 Rust、無外部程式);live 滑動窗口追蹤、區段指數退避重試;
+  fMP4/CMAF 區段走 init 串接;BBC Radio 4(HE-AAC)與 FIP(AAC-LC)實測。
+  加密串流(AES-128)明確提示不支援、不無限重試
+- **HE-AAC/AAC+ 與 Opus 解碼** — symphonia 第三方 adapter(FDK AAC、libopus;
+  皆非 GPL、靜態編入):商業電台高比率串流與 OGG Opus 電台可直接播放;
+  SBR 輸出率(2× 核心率)自動修正;播放列顯示實際 codec(Opus、AAC+ 等)
+- **電台庫匯出/匯入** — JSON 備份與匯入(跳過/覆蓋策略、逐筆驗證、
+  近重複提示);匯入保留最愛/播放統計
+- **個人化** — 深色/淺色/跟隨系統主題 + 6 色強調色;快捷鍵可重新綁定
+  (至少一個修飾鍵、被佔用時保留原設定)或一鍵恢復預設
+- **開機啟動** — 隨登入自動啟動(per-user 原生機制:macOS 登入項/
+  Windows 使用者登入層級(HKCU Run)/Linux XDG;免管理員;機制不可用時降級提示)
+- **資料庫 schema v2** — 正規化 URL 唯一索引(匯入/新增去重更正確;
+  舊庫自動 migration,衝突時降級非唯一索引、永不丟列)
+
+### 變更
+- 播放列 codec 顯示:串流探測結果優先於電台庫 metadata
+- 串流自愈候選不再排除 HLS 電台;搜尋面板移除「HLS 暫不支援」標註
 
 ### 文件與流程
 - **採用 spec-driven development(ADR-001)** — 建立 `specs/`(25 份規格、
@@ -13,6 +34,13 @@
   `docs/DECISIONS.md`、`AGENTS.md` 章程;舊 SPEC.md v0.2 的 FR/NFR 完整遷移
   (對照表見 `specs/README.md`),SPEC.md 改為概覽;技術參考移至
   `docs/ARCHITECTURE.md`、`docs/FORMAT-MATRIX.md`
+- **ADR-002:格式支援路線** — 純 Rust adapter 路線(FDK/libopus/HLS 自建),
+  否決 ffmpeg(授權/外部程式);「純 Rust」定義為「無執行期外部程式、無 GPL」
+
+### 授權注意(散佈)
+- 內含 FDK AAC(Fraunhofer FDK AAC,BSD 式特別條款)與 libopus(BSD-3):
+  散佈 binaries 時保留授權全文並提供原始碼途徑(見 `docs/DECISIONS.md`
+  ADR-002 與 `docs/FORMAT-MATRIX.md`)
 
 ## [0.2.0] - 2026-12-17
 

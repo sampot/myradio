@@ -9,6 +9,9 @@
 | UI 框架 | **egui / eframe** | 立即模式;wgpu 渲染 |
 | UI 擴充 | egui_extras | 圖片載入(favicon/Logo) |
 | 音訊解碼 | **symphonia** | features: `mp3` `aac` `isomp4` `flac` `vorbis` `ogg` `wav` |
+| 解碼擴充(v0.3.0) | symphonia-adapter-fdk-aac / -libopus | HE-AAC 與 Opus(ADR-002;自建 registry,皆非 GPL) |
+| 檔案對話框 | rfd | 匯出/匯入(LI-003) |
+| 開機啟動 | auto-launch | SMAppService / HKCU Run / XDG(SY-011) |
 | 音訊輸出 | **cpal** | 跨平台 PCM 輸出 |
 | HTTP | **reqwest**(rustls-tls) | 串流下載;避免 OpenSSL system 依賴 |
 | 系統匣 | **tray-icon** | 三平台 |
@@ -33,7 +36,8 @@
         ▼                                          │
 ┌──────────────────── 音訊執行緒(單一)─────────────┴──────────────────────┐
 │  stream.rs   reqwest 連線 → 讀 Icy-Meta-Interval → 剝離 metadata 區塊   │
-│  decode.rs   symphonia 解碼 → f32 PCM(套用音量增益)                    │
+│  hls/        m3u8 解析 + 區段來源 + TS 解多工 → ES(v0.3.0,AU-008)     │
+│  decode.rs   自建 registry(FDK/Opus)解碼 → f32 PCM(套用音量增益)     │
 │  buffer.rs   有界 ring buffer(上限 ~30s;高水位丟棄舊資料)             │
 │  output.rs   cpal OutputStream 拉取播放;背壓處理                        │
 │  reconnect   指數退避狀態機                                              │
@@ -50,8 +54,11 @@
 |---|---|---|
 | `app.rs` | UI 狀態機:持有 app 狀態、處理事件、分發指令 | — |
 | `ui/` | 純視圖:依狀態繪製、產生 Command | snapshot(選配) |
-| `audio/stream.rs` | HTTP 串流、ICY 剝離與解析、重連 | ICY 解析單元測試 |
-| `audio/decode.rs` | symphonia wrapper、格式探測 | 格式偵測測試 |
+| `audio/stream.rs` | HTTP 串流、ICY 剝離與解析、重連;Content-Type m3u8 → HLS 分流 | ICY 解析單元測試 |
+| `audio/decode.rs` | 探測 + 解碼(自建 registry)、SBR 輸出率修正、Ready 延遲首包 | fixture e2e(經 run()) |
+| `audio/codec_registry.rs` | FDK AAC(Preferred)+ Opus adapter 註冊表 | 路由單測 |
+| `audio/hls/` | playlist 解析、區段來源(滑動窗口/退避重試)、TS 解多工 | 解析/來源/demux 單測 + 真實電台 e2e(ignored) |
+| `autostart.rs` | 開機啟動Backend trait(注入手)+ auto-launch 系統實作 | 失敗路徑注入測試 |
 | `audio/buffer.rs` + `output.rs` | 緩衝、cpal 輸出、音量 | — |
 | `library/` | StationRepo:CRUD、最愛、排序、歷史 | CRUD 單元測試 |
 | `search/` | 電台目錄:本地鏡像庫(localdb)+ 批量同步(sync)+ 內建初始資料(seed)+ Radio Browser client(降級/容錯) | 解析測試(mock JSON)、本地搜尋/同步/seed 匯入測試 |
@@ -91,6 +98,10 @@ CREATE TABLE stations (
     updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE UNIQUE INDEX idx_stations_url ON stations(url);
+-- v0.3.0(schema v2,LI-003):正規化 URL 去重
+ALTER TABLE stations ADD COLUMN url_normalized TEXT;  -- migrate 時回填
+CREATE UNIQUE INDEX idx_stations_url_normalized ON stations(url_normalized);
+-- 衝突(舊列正規化後相同)時降級為非唯一索引 + warn,永不丟列。
 
 CREATE TABLE play_history (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -139,7 +150,10 @@ CREATE TABLE rb_meta (
 {
   "volume": 80,
   "muted": false,
-  "theme": "system",            // system | dark | light(P1)
+  "theme": "system",            // system | dark | light(UI-004)
+  "accent_color": "",           // 強調色 preset key(""=預設;blue/green/orange/red/purple/cyan)
+  "hotkeys": {},                // 自訂快捷鍵(action → "ctrl+alt+j" 樣式;未設定=預設)
+  "autostart": false,           // 開機啟動(SY-011;啟動時以系統實際登記對齊)
   "language": "zh-Hant",        // P1
   "close_behavior": "tray",     // tray | quit
   "buffer_target_secs": 8,

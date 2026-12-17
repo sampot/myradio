@@ -41,7 +41,7 @@
 | [SY-004](system/SY-004-settings.md) | 設定頁 | system | accepted | done(P0;P1 項未實作) |
 | [SY-005](system/SY-005-performance.md) | 效能指標 | system | accepted | partial(N3/N4 待量測) |
 | [SY-006](system/SY-006-reliability.md) | 可靠性 | system | accepted | partial(N1 待長期測試) |
-| [SY-007](system/SY-007-platform-formats.md) | 平台與格式相容性 | system | accepted | partial(HE-AAC/ffmpeg) |
+| [SY-007](system/SY-007-platform-formats.md) | 平台與格式相容性 | system | accepted | done |
 | [SY-008](system/SY-008-packaging.md) | 打包與發布 | system | accepted | partial(Win/Linux 實機抽驗) |
 | [SY-009](system/SY-009-maintainability.md) | 可維護性 | system | accepted | done |
 | [SY-010](system/SY-010-privacy.md) | 隱私與網路紀律 | system | accepted | done |
