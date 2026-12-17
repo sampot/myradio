@@ -1,17 +1,19 @@
 //! UI state machine (SPEC §5.3): owns app state, applies engine [`Event`]s,
 //! dispatches [`Command`]s, and hosts the pure views in [`crate::ui`].
 
+use std::path::PathBuf;
+
 use eframe::App;
 use egui::Ui;
 
-use crossbeam_channel::{Receiver, bounded};
+use crossbeam_channel::{unbounded, Receiver, bounded};
 
 use crate::audio::{AudioEngine, Command, Event, PlayerState, StationRef};
 use crate::config::Config;
 use crate::controls::AppControls;
 use crate::hotkeys::HotkeyManager;
 use crate::library::{NewStation, Station, StationRepo};
-use crate::search::{SearchStation, client as rb};
+use crate::search::{localdb, seed, sync as rbsync, SearchStation, SearchParams, client as rb};
 use crate::tray::{TrayAction, TrayController};
 
 /// Search results page size (FR-07: 單頁 50 筆).
@@ -53,6 +55,40 @@ pub struct SettingsState {
 /// Outcome of a worker-thread search.
 enum SearchOutcome {
     Page { results: Vec<SearchStation>, offset: u32 },
+    Err(String),
+}
+
+/// 本地電台資料庫同步狀態(v0.2.0)。
+#[derive(Debug, Default)]
+pub struct RbSyncState {
+    pub status: RbSyncStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum RbSyncStatus {
+    #[default]
+    Idle,
+    /// 完整同步進行中;`rows` = 已下載筆數。
+    Syncing { rows: usize },
+    /// 首次啟動匯入內建初始資料庫;`rows` = 已匯入筆數。
+    Seeding { rows: usize },
+    Err(String),
+}
+
+impl RbSyncStatus {
+    /// 是否有背景寫入工作進行中(同步或初始匯入)。其間不得再啟動第二個:
+    /// 兩者共用同一個 staging 檔。
+    pub fn is_busy(&self) -> bool {
+        matches!(self, RbSyncStatus::Syncing { .. } | RbSyncStatus::Seeding { .. })
+    }
+}
+
+/// 同步/匯入 worker 的回傳(v0.2.0)。
+enum SyncOutcome {
+    Progress(usize),
+    Done { synced_at: i64, row_count: i64 },
+    /// 本地資料庫已存在,初始匯入未執行。
+    Skipped,
     Err(String),
 }
 
@@ -105,6 +141,14 @@ pub struct MyRadioApp {
     search_last_edit: Option<std::time::Instant>,
     /// Params of the in-flight/last sent search (dedupe re-fires).
     search_inflight: Option<crate::search::SearchParams>,
+
+    // --- 電台資料庫本地鏡像(v0.2.0)---
+    /// `<app_dir>/radio-browser.db`;None when the user data dir is missing.
+    rb_db: Option<PathBuf>,
+    /// Cached mirror info(None = 尚未同步 → 搜尋降級遠端)。
+    pub rb_info: Option<localdb::RbInfo>,
+    pub rb_sync: RbSyncState,
+    rb_sync_rx: Receiver<SyncOutcome>,
 
     // --- 串流自愈(v0.1.1:循環片段偵測 → 替代來源)---
     heal_tx: crossbeam_channel::Sender<HealOutcome>,
@@ -186,6 +230,15 @@ impl MyRadioApp {
         }
 
         let (heal_tx, heal_rx) = bounded::<HealOutcome>(8);
+        let rb_db = localdb::default_path();
+        let rb_info = rb_db.as_deref().and_then(localdb::info);
+        if rb_db.is_some() && rb_info.is_none() {
+            tracing::info!("本地電台資料庫尚未同步");
+        }
+        let rb_sync_rx = {
+            let (_tx, rx) = unbounded::<SyncOutcome>();
+            rx
+        };
         let mut app = Self {
             repo,
             repo_warning,
@@ -206,6 +259,10 @@ impl MyRadioApp {
             },
             search_last_edit: None,
             search_inflight: None,
+            rb_db,
+            rb_info,
+            rb_sync: RbSyncState::default(),
+            rb_sync_rx,
             heal_tx,
             heal_rx,
             heal_tried: std::collections::HashSet::new(),
@@ -228,6 +285,17 @@ impl MyRadioApp {
         // Engine starts at defaults; push the persisted volume state (FR-03).
         app.engine.send(Command::SetVolume(app.volume));
         app.engine.send(Command::SetMuted(app.muted));
+        // v0.2.0: 本地電台資料庫 —
+        // - 本地庫不存在 → 匯入內建初始資料(純本地、免等待下載);
+        //   快照過期時由 poll 端接續背景同步完整資料庫。
+        // - 已有資料庫且過期(自動同步開啟)→ 直接背景同步。
+        // 離線/失敗時搜尋降級走遠端(見 spawn_search)。
+        let db_missing = app.rb_db.as_deref().is_some_and(|p| !p.exists());
+        if db_missing {
+            app.start_rb_seed_import();
+        } else if app.cfg.rb_auto_sync && app.rb_needs_sync() {
+            app.start_rb_sync();
+        }
         app
     }
 
@@ -330,6 +398,15 @@ impl MyRadioApp {
         self.cfg.buffer_target_secs = secs.clamp(2, 60);
         self.engine.send(Command::SetBufferTarget(self.cfg.buffer_target_secs));
         self.save_cfg();
+    }
+
+    /// 電台資料庫自動同步開關(v0.2.0);開啟時若已過期順手觸發同步。
+    pub fn set_rb_auto_sync(&mut self, v: bool) {
+        self.cfg.rb_auto_sync = v;
+        self.save_cfg();
+        if v && self.rb_needs_sync() {
+            self.start_rb_sync();
+        }
     }
 
     /// Persist immediately (settings edits should not depend on a clean quit).
@@ -446,23 +523,32 @@ impl MyRadioApp {
         self.search_inflight.as_ref() != Some(&params)
     }
 
-    /// Launch a worker-thread search (page 0, replaces results).
+    /// Launch a search (page 0, replaces results).
     pub fn search_now(&mut self) {
         self.search.offset = 0;
-        self.spawn_search(0, false);
+        self.spawn_search(0);
     }
 
     /// Append the next page of results (T2.4 分頁).
     pub fn search_load_more(&mut self) {
         let offset = self.search.offset;
-        self.spawn_search(offset, true);
+        self.spawn_search(offset);
     }
 
-    fn spawn_search(&mut self, offset: u32, append: bool) {
+    fn spawn_search(&mut self, offset: u32) {
         let params = crate::ui::search_panel::params_of(self, offset);
         self.search_inflight = Some(params.clone());
-        self.search.status = SearchStatus::Searching;
         self.search_last_edit = None;
+
+        // v0.2.0: 本地鏡像優先 — 不連網;資料庫未就緒才降級遠端搜尋。
+        if self.rb_info.is_some() {
+            if let Some(outcome) = self.search_local(&params) {
+                self.apply_search_outcome(outcome);
+                return;
+            }
+        }
+
+        self.search.status = SearchStatus::Searching;
         let (tx, rx) = bounded::<SearchOutcome>(4);
         // Replace the receiver so an older in-flight result is dropped.
         self.search_rx = rx;
@@ -473,26 +559,148 @@ impl MyRadioApp {
             };
             let _ = tx.send(outcome);
         });
-        if !append {
-            // Keep old rows visible until the new page lands (no flicker).
+    }
+
+    /// Query the local mirror. `Some(outcome)` when the db answered (local
+    /// queries take ~ms, so the result is applied synchronously); `None`
+    /// when it couldn't — caller falls back to the remote search.
+    fn search_local(&mut self, params: &SearchParams) -> Option<SearchOutcome> {
+        let path = self.rb_db.as_deref()?;
+        let conn = match localdb::open_read(path) {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!(error = %e, "本地電台資料庫開啟失敗");
+                return None;
+            }
+        };
+        match localdb::search(&conn, params) {
+            Ok(results) => Some(SearchOutcome::Page { results, offset: params.offset }),
+            Err(e) => {
+                tracing::warn!(error = %e, "本地電台資料庫查詢失敗");
+                None
+            }
         }
     }
 
     /// Poll the worker channel (call every frame).
     fn poll_search(&mut self) {
         while let Ok(outcome) = self.search_rx.try_recv() {
-            match outcome {
-                SearchOutcome::Page { results, offset } => {
-                    if offset == 0 {
-                        self.search.results = results;
-                    } else {
-                        self.search.results.extend(results);
-                    }
-                    self.search.offset = offset + SEARCH_PAGE;
-                    let n = self.search.results.len();
-                    self.search.status = SearchStatus::Done(n);
+            self.apply_search_outcome(outcome);
+        }
+    }
+
+    fn apply_search_outcome(&mut self, outcome: SearchOutcome) {
+        match outcome {
+            SearchOutcome::Page { results, offset } => {
+                if offset == 0 {
+                    self.search.results = results;
+                } else {
+                    self.search.results.extend(results);
                 }
-                SearchOutcome::Err(e) => self.search.status = SearchStatus::Err(e),
+                self.search.offset = offset + SEARCH_PAGE;
+                let n = self.search.results.len();
+                self.search.status = SearchStatus::Done(n);
+            }
+            SearchOutcome::Err(e) => self.search.status = SearchStatus::Err(e),
+        }
+    }
+
+    // --- 電台資料庫本地鏡像(v0.2.0)---
+
+    /// 是否該(重新)同步:從來沒同步過,或上次同步已超過 `rb_sync_days` 天。
+    pub fn rb_needs_sync(&self) -> bool {
+        match self.rb_db.as_deref() {
+            None => false,
+            Some(p) => localdb::needs_sync(p, localdb::now_unix(), i64::from(self.cfg.rb_sync_days) * 86_400),
+        }
+    }
+
+    /// 首次啟動:匯入內建初始資料庫(純本地、不連網)。完成後若快照已
+    /// 過期且自動同步開啟,由 `poll_rb_sync` 接續背景同步完整資料庫。
+    pub fn start_rb_seed_import(&mut self) {
+        if self.rb_sync.status.is_busy() {
+            return;
+        }
+        let Some(path) = self.rb_db.clone() else {
+            self.rb_sync.status = RbSyncStatus::Err("找不到使用者資料目錄".into());
+            return;
+        };
+        if path.exists() {
+            return; // 呼叫端已檢查;雙重防護(避免與同步互踩 staging 檔)
+        }
+        self.rb_sync.status = RbSyncStatus::Seeding { rows: 0 };
+        let (tx, rx) = unbounded::<SyncOutcome>();
+        // Replace the receiver so an older run's messages are dropped.
+        self.rb_sync_rx = rx;
+        std::thread::spawn(move || {
+            let outcome = match seed::import_if_missing(&path, |p| {
+                let _ = tx.send(SyncOutcome::Progress(p.rows));
+            }) {
+                Ok(Some(s)) => SyncOutcome::Done { synced_at: s.synced_at, row_count: s.rows },
+                Ok(None) => SyncOutcome::Skipped,
+                Err(e) => SyncOutcome::Err(e),
+            };
+            let _ = tx.send(outcome);
+        });
+    }
+
+    /// 背景同步本地資料庫(worker thread;進度經 `rb_sync_rx` 回 UI)。
+    pub fn start_rb_sync(&mut self) {
+        if self.rb_sync.status.is_busy() {
+            return; // 已有一個同步/匯入在跑(共用 staging 檔,不可並行)
+        }
+        let Some(path) = self.rb_db.clone() else {
+            self.rb_sync.status = RbSyncStatus::Err("找不到使用者資料目錄".into());
+            return;
+        };
+        self.rb_sync.status = RbSyncStatus::Syncing { rows: 0 };
+        let (tx, rx) = unbounded::<SyncOutcome>();
+        // Replace the receiver so an older run's messages are dropped.
+        self.rb_sync_rx = rx;
+        std::thread::spawn(move || {
+            let outcome = match rbsync::sync_default(&path, |p| {
+                let _ = tx.send(SyncOutcome::Progress(p.rows));
+            }) {
+                Ok(s) => SyncOutcome::Done { synced_at: s.synced_at, row_count: s.rows },
+                Err(e) => SyncOutcome::Err(e),
+            };
+            let _ = tx.send(outcome);
+        });
+    }
+
+    /// 輪詢同步/匯入 worker(每幀由 `poll_engine_events` 呼叫)。
+    fn poll_rb_sync(&mut self) {
+        while let Ok(outcome) = self.rb_sync_rx.try_recv() {
+            match outcome {
+                SyncOutcome::Progress(rows) => {
+                    // 保持目前的工作種類(同步 vs 初始匯入),只更新筆數。
+                    self.rb_sync.status = if matches!(self.rb_sync.status, RbSyncStatus::Seeding { .. }) {
+                        RbSyncStatus::Seeding { rows }
+                    } else {
+                        RbSyncStatus::Syncing { rows }
+                    };
+                }
+                SyncOutcome::Done { synced_at, row_count } => {
+                    tracing::info!(row_count, "電台資料庫已就緒,搜尋改用本地資料庫");
+                    self.rb_info = Some(localdb::RbInfo { synced_at, row_count });
+                    self.rb_sync.status = RbSyncStatus::Idle;
+                    // 搜尋面板開著就立即改用本地結果(首次下載完成時)。
+                    if self.search.open {
+                        self.search_now();
+                    }
+                    // 初始資料庫可能已過期(內建快照有自己的日期)→
+                    // 自動同步開啟時接續背景同步完整資料庫。
+                    if self.cfg.rb_auto_sync && self.rb_needs_sync() {
+                        self.start_rb_sync();
+                    }
+                }
+                SyncOutcome::Skipped => {
+                    self.rb_sync.status = RbSyncStatus::Idle;
+                }
+                SyncOutcome::Err(e) => {
+                    tracing::warn!(error = %e, "電台資料庫同步/匯入失敗");
+                    self.rb_sync.status = RbSyncStatus::Err(e);
+                }
             }
         }
     }
@@ -525,6 +733,7 @@ impl MyRadioApp {
     fn poll_engine_events(&mut self) {
         self.poll_search();
         self.poll_heal();
+        self.poll_rb_sync();
         for ev in self.engine.poll_events() {
             match ev {
                 Event::State(s) => {
@@ -554,10 +763,6 @@ impl MyRadioApp {
                         Ok(hid) => self.open_history = Some((station_id, hid)),
                         Err(e) => tracing::error!(error = %e, "record_play_start failed"),
                     }
-                    // FR-07: report the play to Radio Browser (best-effort).
-                    if let Some(uuid) = self.station_by_id(station_id).and_then(|s| s.rb_uuid) {
-                        rb::report_clickcount(&uuid);
-                    }
                 }
                 Event::PlaybackStopped { station_id } => {
                     if self.open_history.map(|(sid, _)| sid) == Some(station_id) {
@@ -576,6 +781,9 @@ impl MyRadioApp {
     // 對 RB 電台:背景搜尋同名條目,自動切換到收聽次數最高的替代
     // 來源並更新 DB;其它電台只提示。每電台每次執行最多自動切換
     // 一次,避免在「全部來源都壞」之間抖動。
+    //
+    // v0.2.0:替代來源改先查本地鏡像資料庫(離線可用);本地找不到
+    // 候選時才降級走遠端搜尋。
 
     /// 引擎回報疑似循環片段。啟動(或忽略)自癒流程。
     fn handle_suspect_loop(&mut self, station_id: i64) {
@@ -595,9 +803,27 @@ impl MyRadioApp {
             ));
             return;
         };
-        self.repo_warning = Some(format!("「{}」串流疑似循環片段,正在 Radio Browser 尋找替代來源…", s.name));
         let name = s.name.clone();
         let current = s.play_url().to_string();
+
+        // 本地鏡像優先:離線也能找到替代來源。
+        if let Some(path) = self.rb_db.as_deref() {
+            if self.rb_info.is_some() {
+                if let Ok(conn) = localdb::open_read(path) {
+                    let params = SearchParams { name: name.clone(), limit: 20, ..Default::default() };
+                    if let Ok(list) = localdb::search(&conn, &params) {
+                        if let Some(best) = heal_candidates(list, &uuid, &current).into_iter().next() {
+                            tracing::info!(station_id, candidate = %best.name, "本地資料庫找到替代來源");
+                            self.apply_heal(station_id, &best);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 本地沒有候選:降級走遠端搜尋(罕見)。
+        self.repo_warning = Some(format!("「{}」串流疑似循環片段,正在 Radio Browser 尋找替代來源…", s.name));
         let tx = self.heal_tx.clone();
         std::thread::spawn(move || {
             let params = crate::search::SearchParams { name, limit: 20, ..Default::default() };
@@ -831,9 +1057,12 @@ impl App for MyRadioApp {
         self.poll_tray(&ctx);
         self.handle_close_request(&ctx);
 
-        // Keep repainting while the engine may push events (live states) or
-        // a search worker may deliver results.
-        if self.state.is_active() || self.search.status == SearchStatus::Searching {
+        // Keep repainting while the engine may push events (live states), a
+        // search worker may deliver results, or the mirror db is syncing.
+        if self.state.is_active()
+            || self.search.status == SearchStatus::Searching
+            || self.rb_sync.status.is_busy()
+        {
             ctx.request_repaint();
         }
     }
@@ -883,6 +1112,7 @@ impl App for MyRadioApp {
                 ui.menu_button("說明(|H)", |ui| {
                     ui.label("MyRadio — 極簡網路電台播放程式");
                     ui.label(format!("版本 {}", env!("CARGO_PKG_VERSION")));
+                    ui.label(egui::RichText::new("電台資料:radio-browser.info(社群維護)").small().weak());
                 });
             });
         });

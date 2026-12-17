@@ -9,6 +9,7 @@
 ## 功能
 
 - **電台庫**:新增/編輯/刪除、我的最愛、最近收聽、播放次數統計(本地 SQLite)
+- **電台資料庫本地化**:Radio Browser 前 2 萬台**內建初始資料**裝好即可離線搜尋;完整目錄(≈7 萬筆)同步到本地 SQLite,**搜尋不連遠端 API**;之後每週自動更新(可關)+ 手動更新
 - **Radio Browser 搜尋**:關鍵字+國家/語言/標籤/codec 篩選、一鍵入庫(自動去重)
 - **播放引擎**:MP3 / AAC-LC(ICY 串流),串流中斷自動重連(指數退避)
 - **曲目資訊**:ICY metadata 即時顯示,過長標題跑馬燈捲動
@@ -69,7 +70,9 @@ cargo test -- --ignored           # 需網路/音效裝置的端對端測試
 cargo clippy -p myradio --all-targets -- -D warnings
 ```
 
-設定檔:`~/.config/myradio/config.json` · 資料庫與日誌:`~/Library/Application Support/myradio/`(macOS)
+設定檔:`~/.config/myradio/config.json` · 資料庫與日誌:`~/Library/Application Support/myradio/`(macOS;含電台庫 `myradio.db` 與電台目錄鏡像 `radio-browser.db`)
+
+電台資料由 [radio-browser.info](https://www.radio-browser.info/)(社群維護)提供。
 
 ## 授權
 

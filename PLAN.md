@@ -261,3 +261,36 @@ crossbeam-channel = "…"   # 或 std::sync::mpsc
 - [x] 正常電台零誤報(60 項單元測試 + 既有 52 項全過)
 - [x] 真實失效條目自動偵測(端對端測試通過)
 - [x] clippy 零警告
+
+---
+
+## 13. v0.2.0 — 電台資料庫本地化(2026-12-17)
+
+起因:搜尋每次都連 Radio Browser 遠端 API(每鍵 300ms debounce 一請求),離線不可用、且受限於公共鏡像的速率。
+方案:整個電台目錄(≈7 萬筆)批次同步到本地 SQLite 鏡像,搜尋/自愈改查本地;僅同步時連網。
+決策(使用者確認):① 首啟動自動 + 每週自動同步(設定可關)+ 手動更新;② 本地庫未就緒時搜尋降級遠端;③ **移除 clickcount 回報**(除同步外不再連線 Radio Browser)。
+
+### 13.1 資料來源調查(2026-12-17 實測)
+
+| 來源 | 結果 |
+|---|---|
+| 官方每日 gz 備份(`backups.radio-browser.info`,6.5 MB) | ✗ 缺 codec/bitrate/hls/clickcount/url_resolved,無法支撐搜尋 UX |
+| API 批次下載(`/json/stations?hidebroken=true`,limit=5000 分頁) | ✓ 欄位完整;一頁 ≈6 MB/4–8 s;全庫 ≈7 萬筆;完整同步 ≈105 s |
+
+### 13.2 任務(FR-07 修訂)
+
+- [x] T5.1 `search/localdb.rs`:鏡像庫 schema(`rb_stations`+`rb_meta`)、本地搜尋 SQL(對齊遠端語義:hidebroken、clickcount 遞減、穩定分頁、LIKE 跳脫)、`info`/`needs_sync`/日期格式化;單元測試 13 項
+- [x] T5.2 `search/sync.rs`:分頁同步(staging 檔 → 單一次交易 → 原子 rename)、進度回報、失敗保留原庫並清暫存;單元測試 4 項 + 端對端(ignored:真實同步 105 s → 本地搜尋 jazz 成功)
+- [x] T5.3 `search/client.rs`:抽出鏡像容錯 `get_json`(同步與降級共用);**移除 `report_clickcount`** 及其呼叫點
+- [x] T5.4 `app.rs` 接線:搜尋本地優先(同步查詢,毫秒級)、未就緒降級遠端;自愈先查本地鏡像、無候選才降級遠端;啟動時依 `rb_auto_sync`/`rb_sync_days` 自動同步;同步完成時搜尋面板自動改用本地結果
+- [x] T5.5 `config.rs` + 設定頁:`rb_auto_sync`(預設 true)、`rb_sync_days`(預設 7,clamp 1–90)、資料庫狀態列 + 「立即更新」
+- [x] T5.6 搜尋面板狀態列:同步日期/筆數、同步進度、降級提示;說明選單與「關於」加 radio-browser.info 致謝
+- [x] T5.7 文件:SPEC FR-07/§5.6/§5.7/FR-14 修訂、CHANGELOG 0.2.0、版本號 0.2.0、README
+- [x] T5.8 **內建初始資料庫**:`examples/gen_rb_seed.rs` 產生 `assets/rb_seed.json`(clickcount 前 2 萬台、非 HLS、精簡欄位、≈6.5 MB);`search/seed.rs` 首啟動自動匯入(走同步的 staging+原子換檔程序,`synced_at`=快照日期 → 過期自動接續完整同步);`RbSyncStatus::Seeding` 狀態與 UI 文案;實測首啟動 67ms 完成匯入
+
+### 13.3 出口條件
+
+- [x] 搜尋/入庫/自愈全流程離線可用(本地庫已同步**或已匯入初始資料**時);82 項單元測試全過(+22 新)
+- [x] 真實同步端對端通過(≈7 萬筆、105 s);同步失敗不影響現用資料庫
+- [x] 首次啟動冒煙:無本地庫 → 自動匯入 2 萬筆(67 ms)→ 搜尋立即本地;快照過期時接續背景同步
+- [x] clippy 零警告;除同步外無任何 Radio Browser 連線(程式碼路徑verified)

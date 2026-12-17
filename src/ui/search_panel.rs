@@ -1,9 +1,10 @@
 //! Radio Browser search panel (FR-07 / T2.4–T2.5): keyword + filters,
 //! debounced 300 ms auto-search, paged results, one-click import with
-//! stationuuid dedupe. Network runs on a worker thread (see app.rs).
+//! stationuuid dedupe. v0.2.0: results come from the local mirror database;
+//! the network is only used for syncing (status line below the filters).
 
-use crate::app::{MyRadioApp, SearchStatus, SEARCH_PAGE};
-use crate::search::SearchParams;
+use crate::app::{MyRadioApp, RbSyncStatus, SearchStatus, SEARCH_PAGE};
+use crate::search::{localdb, SearchParams};
 use egui::RichText;
 
 pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
@@ -69,6 +70,55 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
                     app.search_now();
                 }
             });
+
+            // --- 本地資料庫狀態(v0.2.0)---
+            ui.horizontal(|ui| {
+                match &app.rb_sync.status {
+                    RbSyncStatus::Syncing { rows } => {
+                        ui.colored_label(
+                            egui::Color32::from_rgb(89, 140, 242),
+                            format!("⏳ 電台資料庫同步中…已下載 {rows} 筆"),
+                        );
+                    }
+                    RbSyncStatus::Seeding { rows } => {
+                        ui.colored_label(
+                            egui::Color32::from_rgb(89, 140, 242),
+                            format!("⏳ 匯入初始資料庫…已匯入 {rows} 筆"),
+                        );
+                    }
+                    RbSyncStatus::Err(e) => {
+                        ui.colored_label(
+                            egui::Color32::from_rgb(230, 77, 64),
+                            RichText::new(format!("⚠ 資料庫同步失敗:{e}")).small(),
+                        );
+                    }
+                    RbSyncStatus::Idle => {
+                        match app.rb_info {
+                            Some(i) => {
+                                ui.label(RichText::new(format!(
+                                    "電台資料庫:{} 同步 · {} 筆",
+                                    localdb::format_date(i.synced_at),
+                                    i.row_count
+                                ))
+                                .weak()
+                                .small());
+                            }
+                            None => {
+                                ui.label(
+                                    RichText::new("電台資料庫:尚未下載(搜尋暫用遠端)").weak().small(),
+                                );
+                            }
+                        }
+                    }
+                }
+                if !app.rb_sync.status.is_busy() {
+                    let label = if app.rb_info.is_some() { "立即更新" } else { "立即下載" };
+                    if ui.small_button(label).clicked() {
+                        app.start_rb_sync();
+                    }
+                }
+            });
+            ui.separator();
 
             // --- status line ---
             match &app.search.status {

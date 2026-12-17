@@ -7,6 +7,23 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
+### 新增
+- **內建初始資料庫** — Radio Browser 收聽次數前 2 萬台(非 HLS)快照編譯進程式,首次啟動自動匯入本地(實測 67ms):**裝好就能離線搜尋,免等下載**;快照過期(7 天)時自動接續背景同步換成完整資料庫;每次發布前以 `cargo run --example gen_rb_seed` 重新產生
+- **電台資料庫本地化** — 整個 Radio Browser 目錄(≈7 萬筆電台)同步到本地 SQLite(`radio-browser.db`),搜尋直接查本地、**不再每次連線遠端 API**:
+  - 同步時機:首次啟動自動、超過 7 天自動更新(設定頁可關)、搜尋面板/設定頁手動「立即更新」;完整同步約 1–2 分鐘
+  - 原子換檔:同步寫入暫存檔完成後才一次性換入,失敗不影響現用資料庫(離線/中斷時搜尋自動降級遠端,完成後無縫切回本地)
+  - 搜尋面板顯示資料庫狀態(同步日期、筆數、進度)
+- **串流自愈離線化**:循環片段自癒改先查本地鏡像資料庫找替代來源,無候選才連遠端
+- 設定項:`rb_auto_sync`(預設開啟)、`rb_sync_days`(預設 7 天,1–90)
+
+### 移除
+- **clickcount 回報**:播放時不再 POST 給 Radio Browser;除同步外 app 不再連線 Radio Browser(完全離線可用)
+
+### 文件
+- 「說明」選單與設定「關於」加入 radio-browser.info 資料致謝(社群授權要求)
+
 ## [0.1.1] - 2026-12-17
 
 ### 修復與強化
@@ -52,5 +69,7 @@
 - 無自動更新(v0.2:狀態列提示 + Homebrew cask)
 - 未簽章建置:macOS 首次開啟需右鍵→打開
 
-[Unreleased]: https://github.com/sampot/myradio/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/sampot/myradio/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/sampot/myradio/releases/tag/v0.2.0
+[0.1.1]: https://github.com/sampot/myradio/releases/tag/v0.1.1
 [0.1.0]: https://github.com/sampot/myradio/releases/tag/v0.1.0

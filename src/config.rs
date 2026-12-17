@@ -27,6 +27,10 @@ pub struct Config {
     pub buffer_target_secs: u32,
     /// Station to offer as "last played" on startup (informational in M1)
     pub last_station_id: Option<i64>,
+    /// 電台資料庫自動同步(v0.2.0):啟動時若尚未同步或已過期,背景更新本地鏡像
+    pub rb_auto_sync: bool,
+    /// 自動同步間隔(天;1–90,載入時 clamp)
+    pub rb_sync_days: u32,
     pub window: WindowConfig,
 }
 
@@ -51,6 +55,8 @@ impl Default for Config {
             close_behavior: "tray".into(),
             buffer_target_secs: 8,
             last_station_id: None,
+            rb_auto_sync: true,
+            rb_sync_days: 7,
             window: WindowConfig::default(),
         }
     }
@@ -118,6 +124,7 @@ impl Config {
     fn sanitize(&mut self) {
         self.volume = self.volume.min(100);
         self.buffer_target_secs = self.buffer_target_secs.clamp(2, 60);
+        self.rb_sync_days = self.rb_sync_days.clamp(1, 90);
         self.window.width = self.window.width.clamp(320, 8192);
         self.window.height = self.window.height.clamp(240, 8192);
         if !matches!(self.close_behavior.as_str(), "tray" | "quit") {
@@ -173,12 +180,13 @@ mod tests {
     #[test]
     fn sanitize_clamps() {
         let mut c: Config = serde_json::from_str(
-            r#"{"volume": 255, "buffer_target_secs": 0, "close_behavior": "explode", "window": {"width": 10}}"#,
+            r#"{"volume": 255, "buffer_target_secs": 0, "close_behavior": "explode", "rb_sync_days": 9999, "window": {"width": 10}}"#,
         )
         .unwrap();
         c.sanitize();
         assert_eq!(c.volume, 100);
         assert_eq!(c.buffer_target_secs, 2);
+        assert_eq!(c.rb_sync_days, 90);
         assert_eq!(c.close_behavior, "tray");
         assert_eq!(c.window.width, 320);
     }

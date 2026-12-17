@@ -13,6 +13,10 @@ use crate::library::NewStation;
 pub struct SearchStation {
     pub stationuuid: String,
     pub name: String,
+    /// Raw url as submitted (may be a .pls/.m3u pointer; `url_resolved` is
+    /// preferred for playback).
+    #[serde(default)]
+    pub url: Option<String>,
     #[serde(default)]
     pub url_resolved: Option<String>,
     #[serde(default)]
@@ -55,7 +59,7 @@ impl SearchStation {
             rb_uuid: Some(self.stationuuid.clone()),
             name: self.name.clone(),
             // Fall back to the raw url when the API has no resolved mirror.
-            url: self.url_resolved.clone().unwrap_or_default(),
+            url: self.url_resolved.clone().or_else(|| self.url.clone()).unwrap_or_default(),
             url_resolved: self.url_resolved.clone(),
             homepage: self.homepage.clone(),
             favicon: self.favicon.clone(),

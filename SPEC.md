@@ -112,10 +112,12 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 - 搜尋面板:關鍵字 + 篩選器(國家、語言、標籤、codec)。
 - 結果欄位:名稱、favicon、標籤(截斷顯示)、codec、bitrate、clickcount。
 - 一鍵入庫;以 `stationuuid` 去重(已入庫則提示)。
-- 播放入庫電台時回報 clickcount(`POST /json/url/{stationuuid}`),遵守 API 使用條款。
+- **本地資料庫鏡像(v0.2.0)**:整個電台目錄同步到本地 SQLite(見 5.7),搜尋直接查本地、不連網;僅同步時連線。本地庫未就緒(首次下載中/損毀)時降級走遠端搜尋。
+- **內建初始資料庫(v0.2.0)**:clickcount 前 2 萬台(非 HLS)快照編譯進程式(`assets/rb_seed.json`),首次啟動自動匯入本地 — 離線也能立即搜尋,免等下載;快照超過 `rb_sync_days` 天時由背景同步換成完整資料庫。
+- 同步時機:首次啟動自動、此後超過 `rb_sync_days` 天自動(設定可關)、搜尋面板/設定頁手動「立即更新」;同步採原子換檔,失敗不影響現用資料庫。
 - 搜尋 debounce 300ms;單頁 50 筆;分頁載入更多。
 - API 細節見 5.7。
-- **驗收**:可搜到並播放至少 3 個不同國家/類型的電台。
+- **驗收**:可搜到並播放至少 3 個不同國家/類型的電台;中斷網路後搜尋仍可用(本地庫已同步或已匯入初始資料時)。
 
 ### FR-08 我的最愛與最近收聽(P0)
 -  starred 切換;分頁:`全部 / 我的最愛 / 最近收聽`。
@@ -159,7 +161,7 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 ### FR-14 串流強固性:循環片段偵測與自癒(v0.1.1,P0)
 - 背景:上游來源可能失效而 HTTP 層完全正常 — Radio Browser 條目實測會對 ICRT 提供 11.2 秒的宣傳循環片段(teaser loop),播放端看似一切正常。
 - 偵測:解碼路徑統計編碼框雜湊(FNV-1a)重複率;≥1024 框且重複率 ≥60% → 疑似循環片段。每 session 回報一次(`Event::StreamSuspectLoop`),非終止性、不中斷播放。
-- 自癒:具 Radio Browser uuid 的電台 → 背景搜尋同名條目(排除自身 uuid、當前播放 URL、HLS、無 resolved URL),自動切換至 clickcount 最高者並寫回資料庫;每電台每次執行上限一次自動切換(防「全部來源都壞」時抖動)。
+- 自癒:具 Radio Browser uuid 的電台 → 背景搜尋同名條目(v0.2.0:先查本地鏡像資料庫,離線可用;本地無候選才降級遠端;排除自身 uuid、當前播放 URL、HLS、無 resolved URL),自動切換至 clickcount 最高者並寫回資料庫;每電台每次執行上限一次自動切換(防「全部來源都壞」時抖動)。
 - 提示:狀態列顯示結果(已切換至替代來源/找不到替代來源/非 Radio Browser 來源無法自動處理)。
 - **驗收**:真實失效條目能於播放約 1 分鐘內偵測並自動切換至正常來源;正常直播電台永不誤報。
 
@@ -244,7 +246,7 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 │  reconnect   指數退避狀態機                                              │
 └──────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────── 輔助模組(各自執行緒或同步呼叫)─────────────────┐
-│  library/(rusqlite:stations, history)   search/(radio-browser client)   │
+│  library/(rusqlite:stations, history)  search/(localdb+sync+RB client) │
 │  config.rs(JSON)   tray.rs(tray-icon)   hotkeys.rs(global-hotkey)      │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
@@ -259,7 +261,7 @@ Podcast、錄音、time-shift 暫停(回拖)、AirPlay/DLNA 投放、等化器�
 | `audio/decode.rs` | symphonia wrapper、格式探測 | 格式偵測測試 |
 | `audio/buffer.rs` + `output.rs` | 緩衝、cpal 輸出、音量 | — |
 | `library/` | StationRepo:CRUD、最愛、排序、歷史 | CRUD 單元測試 |
-| `search/` | Radio Browser client:搜尋、篩選、click 回報、鏡像容錯 | 解析測試(mock JSON) |
+| `search/` | 電台目錄:本地鏡像庫(localdb)+ 批量同步(sync)+ Radio Browser client(降級/容錯) | 解析測試(mock JSON)、本地搜尋/同步測試 |
 | `config.rs` | 設定讀寫、預設值 | — |
 | `tray.rs` / `hotkeys.rs` | 系統整合,轉發為 Command/Event | 手動 |
 
@@ -317,6 +319,8 @@ CREATE INDEX idx_history_started ON play_history(started_at);
   "close_behavior": "tray",     // tray | quit
   "buffer_target_secs": 8,
   "last_station_id": 12,
+  "rb_auto_sync": true,         // 電台資料庫自動同步(v0.2.0)
+  "rb_sync_days": 7,            // 自動同步間隔(天,1–90)
   "window": { "width": 900, "height": 600, "maximized": false }
 }
 ```
@@ -324,27 +328,37 @@ CREATE INDEX idx_history_started ON play_history(started_at);
 ### 5.7 Radio Browser API 整合
 
 - **Base URL(鏡像)**:`de1.api.radio-browser.info`(主),備援 `at1` / `nl1` / `ch1` 等;可經 `GET /json/servers` 取得清單。失敗時自動降級下一鏡像。
+
+- **本地資料庫鏡像(v0.2.0)**:整個目錄同步到 `<app_dir>/radio-browser.db`(獨立於電台庫 `myradio.db`),搜尋/自愈直接查本地 SQL,不因搜尋連網。
+  - **內建初始資料庫**:首次啟動且本地庫不存在時,自動匯入編譯進程式的快照 `assets/rb_seed.json`(產生:`cargo run --example gen_rb_seed [count]`;clickcount 前 2 萬台、非 HLS、有 resolved URL、精簡欄位)。匯入走與網路同步相同的 staging + 原子換檔程序,`synced_at` = 快照產生時間 → 過期即自動接續完整同步。快照隨版本提交(≈6.5 MB,二進制 +6.5 MB),每次發布前重新產生。
+  - **同步來源**:`GET /json/stations?hidebroken=true&order=clickcount&reverse=true&limit=5000&offset=N` 分頁(實測 2026-12:一頁 ≈ 6 MB / 4–8 秒;全庫 ≈ 7 萬筆,完整同步 1–2 分鐘)。
+  - **寫入程序**:分頁寫入 staging 檔(`radio-browser.db.sync-tmp`)→ 單一次交易 + 索引 → 記錄 `rb_meta(synced_at, row_count)` → **原子 rename 換檔**。任何階段失敗都保留原資料庫可繼續使用,暫存檔清除。
+  - **本地 schema**:`rb_stations`(stationuuid PK、name、url、url_resolved、homepage、favicon、tags、country、countrycode、language、codec、bitrate、hls、lastcheckok、clickcount)+ `rb_meta`;每次同步整檔重建,無需 migration。
+  - **本地搜尋語義**(對齊遠端):name 子字串(ASCII 不區分大小寫、 LIKE 萬用字元跳脫)、國家比對名稱或 ISO 代碼、語言子字串、標籤整段精確比對、codec 不區分大小寫精確比對;隱藏 `lastcheckok=0`;`clickcount` 遞減 + 名稱/uuid 定序(分頁穩定)。
+  - **觸發**:首啟動自動、超過 `rb_sync_days` 天自動(可關)、手動「立即更新」。同步期間搜尋降級遠端;完成後搜尋面板自動改用本地結果。
+  - **官方每日 gz 備份不採用**(`backups.radio-browser.info`):缺 codec/bitrate/hls/clickcount/url_resolved 欄位,無法支撐搜尋 UX。
+
 - **端點**:
 
 | 用途 | 端點 |
 |---|---|
-| 搜尋電台 | `GET /json/stations/search?name=&country=&language=&tag=&codec=&limit=50&offset=&hidebroken=true&order=clickcount&reverse=true` |
+| 批量同步(建本地鏡像) | `GET /json/stations?hidebroken=true&order=clickcount&reverse=true&limit=5000&offset=` |
+| 遠端搜尋(僅本地庫未就緒時降級) | `GET /json/stations/search?name=&country=&language=&tag=&codec=&limit=50&offset=&hidebroken=true&order=clickcount&reverse=true` |
 | 篩選選項(國家/語言清單) | `GET /json/stations/countries`、`/json/stations/languages`(實作時確認路徑) |
-| clickcount 回報 | `POST /json/url/{stationuuid}`(播放入庫電台時) |
 
 - **回應欄位映射**(實測樣本已確認):
 
-| API 欄位 | 入庫欄位 |
-|---|---|
-| `stationuuid` | `rb_uuid` |
-| `name` / `url_resolved` / `homepage` / `favicon` | 同名字段 |
-| `tags`(逗號字串) | `tags` |
-| `country` / `countrycode` / `language` | 同名字段 |
-| `codec` / `bitrate` | `codec` / `bitrate` |
-| `hls`(0/1) | `is_hls` |
-| `lastcheckok`、`clickcount` | 僅供搜尋排序/顯示,不入庫 |
+| API 欄位 | 本地鏡像欄位 | 入庫欄位 |
+|---|---|---|
+| `stationuuid` | `stationuuid`(PK) | `rb_uuid` |
+| `name` / `url` / `url_resolved` / `homepage` / `favicon` | 同名字段 | 同名字段 |
+| `tags`(逗號字串) | `tags` | `tags` |
+| `country` / `countrycode` / `language` | 同名字段 | 同名字段 |
+| `codec` / `bitrate` | `codec` / `bitrate` | `codec` / `bitrate` |
+| `hls`(0/1) | `hls` | `is_hls` |
+| `lastcheckok`、`clickcount` | 同名字段 | 僅供搜尋排序/顯示,不入庫 |
 
-- **使用紀律**:要求帶 User-Agent;搜尋 debounce;不輪詢;單次請求失敗重試 1 次後換鏡像。
+- **使用紀律**:要求帶 User-Agent;搜尋 debounce;不輪詢(同步為一次性批量,非輪詢);單次請求失敗重試 1 次後換鏡像。v0.2.0 起播放時不再回報 clickcount(已移除)。
 
 ### 5.8 音訊管線細節(ICY 流程)
 

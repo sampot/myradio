@@ -3,11 +3,18 @@
 //!
 //! Usage discipline (API ToS): a descriptive User-Agent on every request,
 //! no polling, caller-side debounce.
+//!
+//! v0.2.0: searches no longer hit the network per query — they run against
+//! the local mirror database (`localdb.rs`). This client is used only for
+//! (a) the bulk database sync (`sync.rs`) and (b) search fallback while
+//! the local database is not ready yet.
+
+use serde::de::DeserializeOwned;
 
 use super::model::SearchStation;
 
 /// Mirror hostnames in preference order (de1 primary; at1/nl1/ch1 backups).
-const MIRRORS: &[&str] = &[
+pub(crate) const MIRRORS: &[&str] = &[
     "de1.api.radio-browser.info",
     "at1.api.radio-browser.info",
     "nl1.api.radio-browser.info",
@@ -72,23 +79,31 @@ impl std::fmt::Display for SearchError {
     }
 }
 
-/// Search stations. Blocking; call from a worker thread only.
+/// Search stations **remotely** — fallback only; the normal path is the
+/// local mirror (`localdb.rs`). Blocking; call from a worker thread only.
 ///
 /// Walks the mirror list; each mirror gets [`ATTEMPTS_PER_MIRROR`] tries
 /// before degrading (SPEC §5.7: 失敗重試 1 次後換鏡像).
 pub fn search(params: &SearchParams) -> Result<Vec<SearchStation>, SearchError> {
-    let client = build_client().map_err(|e| SearchError::AllMirrorsFailed(e.to_string()))?;
     let query = params.query(); // Vec<(String, String)> — Serialize via serde_urlencoded
+    get_json("/json/stations/search", &query).map_err(SearchError::AllMirrorsFailed)
+}
+
+/// GET `path` with `query` from the Radio Browser mirrors; walks the mirror
+/// list ([`ATTEMPTS_PER_MIRROR`] tries each) and returns the first parsed
+/// JSON body, or the last error detail.
+pub(crate) fn get_json<T: DeserializeOwned>(path: &str, query: &[(String, String)]) -> Result<T, String> {
+    let client = build_client().map_err(|e| e.to_string())?;
     let mut last_err = String::new();
 
     for mirror in MIRRORS {
         for attempt in 0..ATTEMPTS_PER_MIRROR {
-            let url = format!("https://{mirror}/json/stations/search");
-            match client.get(url).query(&query).send() {
-                Ok(resp) if resp.status().is_success() => match resp.json::<Vec<SearchStation>>() {
-                    Ok(list) => {
-                        tracing::debug!(mirror, results = list.len(), "radio-browser search ok");
-                        return Ok(list);
+            let url = format!("https://{mirror}{path}");
+            match client.get(&url).query(query).send() {
+                Ok(resp) if resp.status().is_success() => match resp.json::<T>() {
+                    Ok(v) => {
+                        tracing::debug!(mirror, path, "radio-browser request ok");
+                        return Ok(v);
                     }
                     Err(e) => last_err = format!("{mirror}: parse error: {e}"),
                 },
@@ -99,37 +114,7 @@ pub fn search(params: &SearchParams) -> Result<Vec<SearchStation>, SearchError> 
         }
         tracing::warn!(mirror, "degrading to next radio-browser mirror");
     }
-    Err(SearchError::AllMirrorsFailed(last_err))
-}
-
-/// Report a play of a library station (FR-07 clickcount, T2.2).
-///
-/// Fire-and-forget: spawns a thread; failures are logged only and must never
-/// block or fail playback.
-pub fn report_clickcount(stationuuid: &str) {
-    let uuid = stationuuid.to_string();
-    std::thread::spawn(move || {
-        let client = match build_client() {
-            Ok(c) => c,
-            Err(e) => {
-                tracing::warn!(error = %e, "clickcount: no client");
-                return;
-            }
-        };
-        // Same mirror-walk as search, but a single attempt each: reporting is
-        // best-effort and must not stall the worker for long.
-        for mirror in MIRRORS {
-            let url = format!("https://{mirror}/json/url/{uuid}");
-            match client.post(url).send() {
-                Ok(resp) if resp.status().is_success() => {
-                    tracing::debug!(mirror, "clickcount reported");
-                    return;
-                }
-                Ok(resp) => tracing::debug!(mirror, status = %resp.status(), "clickcount rejected"),
-                Err(e) => tracing::debug!(mirror, error = %e, "clickcount failed"),
-            }
-        }
-    });
+    Err(last_err)
 }
 
 fn build_client() -> Result<reqwest::blocking::Client, reqwest::Error> {

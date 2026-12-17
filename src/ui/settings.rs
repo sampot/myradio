@@ -59,6 +59,63 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
             );
             ui.add_space(8.0);
 
+            // --- 電台資料庫 (v0.2.0) ---
+            ui.strong("電台資料庫");
+            ui.add_space(2.0);
+            let mut auto = app.cfg.rb_auto_sync;
+            if ui.checkbox(&mut auto, format!("自動更新(啟動時檢查,超過 {} 天重新同步)", app.cfg.rb_sync_days)).changed() {
+                app.set_rb_auto_sync(auto);
+            }
+            ui.horizontal(|ui| {
+                match &app.rb_sync.status {
+                    crate::app::RbSyncStatus::Syncing { rows } => {
+                        ui.colored_label(
+                            egui::Color32::from_rgb(89, 140, 242),
+                            format!("⏳ 同步中…已下載 {rows} 筆"),
+                        );
+                    }
+                    crate::app::RbSyncStatus::Seeding { rows } => {
+                        ui.colored_label(
+                            egui::Color32::from_rgb(89, 140, 242),
+                            format!("⏳ 匯入初始資料…已匯入 {rows} 筆"),
+                        );
+                    }
+                    crate::app::RbSyncStatus::Err(e) => {
+                        ui.colored_label(
+                            egui::Color32::from_rgb(230, 77, 64),
+                            egui::RichText::new(format!("⚠ 同步失敗:{e}")).small(),
+                        );
+                    }
+                    crate::app::RbSyncStatus::Idle => {
+                        match app.rb_info {
+                            Some(i) => {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "已同步:{} · {} 筆",
+                                        crate::search::localdb::format_date(i.synced_at),
+                                        i.row_count
+                                    ))
+                                    .small()
+                                    .weak(),
+                                );
+                            }
+                            None => {
+                                ui.label(egui::RichText::new("尚未同步(搜尋暫時使用遠端)").small().weak());
+                            }
+                        }
+                    }
+                }
+                if !app.rb_sync.status.is_busy() && ui.small_button("立即更新").clicked() {
+                    app.start_rb_sync();
+                }
+            });
+            ui.label(
+                RichText::new("搜尋使用本地資料庫,僅同步時連線 radio-browser.info")
+                    .small()
+                    .weak(),
+            );
+            ui.add_space(8.0);
+
             // --- 關於 ---
             ui.strong("關於");
             ui.add_space(2.0);
@@ -69,6 +126,7 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
                     .weak(),
             );
             ui.label(RichText::new("授權:MIT").small().weak());
+            ui.label(RichText::new("電台資料:radio-browser.info(社群維護)").small().weak());
             ui.add_space(8.0);
             if ui.add(egui::Button::new("關閉").min_size(egui::vec2(80.0, 24.0))).clicked() {
                 close = true;
