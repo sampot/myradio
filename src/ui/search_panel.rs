@@ -76,19 +76,19 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
                 match &app.rb_sync.status {
                     RbSyncStatus::Syncing { rows } => {
                         ui.colored_label(
-                            egui::Color32::from_rgb(89, 140, 242),
+                            crate::ui::theme::semantic::INFO,
                             format!("⏳ 電台資料庫同步中…已下載 {rows} 筆"),
                         );
                     }
                     RbSyncStatus::Seeding { rows } => {
                         ui.colored_label(
-                            egui::Color32::from_rgb(89, 140, 242),
+                            crate::ui::theme::semantic::INFO,
                             format!("⏳ 匯入初始資料庫…已匯入 {rows} 筆"),
                         );
                     }
                     RbSyncStatus::Err(e) => {
                         ui.colored_label(
-                            egui::Color32::from_rgb(230, 77, 64),
+                            crate::ui::theme::semantic::ERROR,
                             RichText::new(format!("⚠ 資料庫同步失敗:{e}")).small(),
                         );
                     }
@@ -124,14 +124,14 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
             match &app.search.status {
                 SearchStatus::Idle => {}
                 SearchStatus::Searching => {
-                    ui.colored_label(egui::Color32::from_rgb(89, 140, 242), "⏳ 搜尋中…");
+                    ui.colored_label(crate::ui::theme::semantic::INFO, "⏳ 搜尋中…");
                 }
                 SearchStatus::Done(n) => {
                     ui.label(RichText::new(format!("本頁 {n} 筆")).weak().small());
                 }
                 SearchStatus::Err(e) => {
                     ui.colored_label(
-                        egui::Color32::from_rgb(230, 77, 64),
+                        crate::ui::theme::semantic::ERROR,
                         RichText::new(format!("⚠ {e}")).small(),
                     );
                 }
@@ -173,7 +173,7 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let already = app.repo.exists_uuid(&s.stationuuid).unwrap_or(false);
                                 if already {
-                                    ui.colored_label(egui::Color32::GRAY, "已入庫");
+                                    ui.colored_label(crate::ui::theme::palette(ui.visuals().dark_mode).text_weak, "已入庫");
                                 } else if ui.small_button("＋ 入庫").clicked() {
                                     import = Some(i);
                                 }

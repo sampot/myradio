@@ -130,19 +130,19 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
                 match &app.rb_sync.status {
                     crate::app::RbSyncStatus::Syncing { rows } => {
                         ui.colored_label(
-                            egui::Color32::from_rgb(89, 140, 242),
+                            crate::ui::theme::semantic::INFO,
                             format!("⏳ 同步中…已下載 {rows} 筆"),
                         );
                     }
                     crate::app::RbSyncStatus::Seeding { rows } => {
                         ui.colored_label(
-                            egui::Color32::from_rgb(89, 140, 242),
+                            crate::ui::theme::semantic::INFO,
                             format!("⏳ 匯入初始資料…已匯入 {rows} 筆"),
                         );
                     }
                     crate::app::RbSyncStatus::Err(e) => {
                         ui.colored_label(
-                            egui::Color32::from_rgb(230, 77, 64),
+                            crate::ui::theme::semantic::ERROR,
                             egui::RichText::new(format!("⚠ 同步失敗:{e}")).small(),
                         );
                     }

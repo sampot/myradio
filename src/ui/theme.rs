@@ -9,6 +9,21 @@ use egui::Color32;
 /// 預設強調色:spotify 綠(UI-006.F6)。
 pub const DEFAULT_ACCENT: [u8; 3] = [0x1D, 0xB9, 0x54];
 
+/// 語意色(狀態指示/錯誤/警告/收藏)— 收編各视图散落硬編碼(UI-006.F1)。
+pub mod semantic {
+    use egui::Color32;
+    /// 資訊/進行中(同步中、搜尋中)。
+    pub const INFO: Color32 = Color32::from_rgb(89, 140, 242);
+    /// 錯誤。
+    pub const ERROR: Color32 = Color32::from_rgb(230, 77, 64);
+    /// 警告/重連中。
+    pub const WARN: Color32 = Color32::from_rgb(242, 153, 38);
+    /// 播放中/ LIVE。
+    pub const PLAYING: Color32 = Color32::from_rgb(77, 191, 89);
+    /// 我的最愛星。
+    pub const FAVORITE: Color32 = Color32::from_rgb(240, 195, 60);
+}
+
 /// 設計令牌(UI-006.F1):深/淺各一套;视图取色一律走此,不硬編碼。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {

@@ -202,15 +202,15 @@ fn draw_status_line(
 ) {
     let (icon, text, color): (&str, String, Color32) = match &app.state {
         PlayerState::Stopped => ("⏹", "停止".into(), p.text_weak),
-        PlayerState::Buffering => ("◌", "緩衝中…".into(), Color32::from_rgb(89, 140, 242)),
-        PlayerState::Playing => ("▶", "播放中".into(), Color32::from_rgb(77, 191, 89)),
+        PlayerState::Buffering => ("◌", "緩衝中…".into(), theme::semantic::INFO),
+        PlayerState::Playing => ("▶", "播放中".into(), theme::semantic::PLAYING),
         PlayerState::Paused => ("⏸", "暫停".into(), p.text_weak),
         PlayerState::Reconnecting { attempt } => (
             "↻",
             format!("重連中(第 {attempt} 次)"),
-            Color32::from_rgb(242, 153, 38),
+            theme::semantic::WARN,
         ),
-        PlayerState::Error { message, .. } => ("⚠", message.clone(), Color32::from_rgb(230, 77, 64)),
+        PlayerState::Error { message, .. } => ("⚠", message.clone(), theme::semantic::ERROR),
     };
     let status = format!("{icon} {text}");
     let galley = WidgetText::from(RichText::new(&status).strong().color(color))
@@ -241,7 +241,7 @@ fn draw_status_line(
         let badge_rect = Rect::from_min_size(egui::pos2(cursor_x, y - 8.0), egui::vec2(38.0, 16.0));
         let t = ctx.input(|i| i.time) as f32;
         let painter = ui.painter();
-        painter.rect_filled(badge_rect, egui::CornerRadius::same(8), Color32::from_rgb(77, 191, 89));
+        painter.rect_filled(badge_rect, egui::CornerRadius::same(8), theme::semantic::PLAYING);
         painter.text(badge_rect.center(), Align2::CENTER_CENTER, "LIVE", egui::FontId::proportional(10.0), Color32::BLACK);
         // 等化器:4 根竖條,正弦驅動;時間來自幀計時(UI-006.N1 節流見 draw)。
         for (i, phase) in [0.0f32, 1.1, 2.2, 3.3].into_iter().enumerate() {

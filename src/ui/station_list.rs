@@ -1,13 +1,13 @@
 //! Station list view (UI-001):卡片化清單列(UI-006.F2)、空狀態
 //! (UI-006.F4)、雙擊播放、右鍵選單。導航在左側邊欄(UI-001.F7)。
 
-use egui::{Color32, RichText, Ui, WidgetText};
+use egui::{RichText, Ui, WidgetText};
 
 use crate::app::{MyRadioApp, Tab};
 use crate::ui::theme;
 
 /// 我的最愛星色(金色)。
-const FAVORITE_GOLD: Color32 = Color32::from_rgb(240, 195, 60);
+use theme::semantic::FAVORITE as FAVORITE_GOLD;
 
 pub fn draw(app: &mut MyRadioApp, ui: &mut Ui) {
     // 導航已移至左側邊欄(UI-001.F7,src/ui/nav.rs);此處僅繪清單。
@@ -203,7 +203,7 @@ pub fn draw_context_menu(app: &mut MyRadioApp, ctx: &egui::Context) {
             }
             ui.separator();
             if ui
-                .button(RichText::new("🗑 刪除").color(Color32::from_rgb(230, 77, 64)))
+                .button(RichText::new("🗑 刪除").color(theme::semantic::ERROR))
                 .clicked()
             {
                 action = Some(CtxAction::Delete);

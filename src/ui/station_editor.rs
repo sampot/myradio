@@ -43,7 +43,7 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
         );
         if let Some(err) = &app.editor.error {
             ui.add_space(4.0);
-            ui.colored_label(egui::Color32::from_rgb(230, 77, 64), RichText::new(format!("⚠ {err}")));
+            ui.colored_label(crate::ui::theme::semantic::ERROR, RichText::new(format!("⚠ {err}")));
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
