@@ -233,10 +233,10 @@ impl MyRadioApp {
             "light" => ctx.set_theme(egui::ThemePreference::Light),
             _ => {}
         }
-        // 強調色(UI-004.F4):施加於深淺兩套 visuals(空 key 為 no-op 重置)。
-        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        // 設計令牌+強調色(UI-006.F1、UI-004.F4):施加於深淺兩套 visuals。
+        for (theme, dark) in [(egui::Theme::Dark, true), (egui::Theme::Light, false)] {
             ctx.style_mut_of(theme, |style| {
-                crate::ui::theme::apply_accent(&mut style.visuals, &cfg.accent_color);
+                crate::ui::theme::apply_tokens(style, dark, &cfg.accent_color);
             });
         }
         let controls = AppControls::new(engine.sender(), ctx.clone());
@@ -568,22 +568,20 @@ impl MyRadioApp {
         self.refresh_accent_now();
     }
 
-    /// 每幀 cheap check:強調色被 egui/eframe 重建 visuals 沖掉時補回。
+    /// 每幀 cheap check:tokens/強調色被 egui/eframe 重建 visuals 沖掉時補回。
     fn refresh_accent(&self, ctx: &egui::Context) {
-        let Some(expected) = crate::ui::theme::preset_color(&self.cfg.accent_color) else {
-            return; // 預設(空)不檢、不施加
-        };
+        let expected = crate::ui::theme::effective_accent(&self.cfg.accent_color);
         let current = ctx.style_of(ctx.theme()).visuals.selection.bg_fill;
-        if current != egui::Color32::from_rgb(expected[0], expected[1], expected[2]) {
+        if current != expected {
             self.refresh_accent_now();
         }
     }
 
-    /// 立即把強調色施加到深淺兩套 visuals(空 key → 回預設)。
+    /// 立即把設計令牌+強調色施加到深淺兩套 visuals。
     fn refresh_accent_now(&self) {
-        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        for (theme, dark) in [(egui::Theme::Dark, true), (egui::Theme::Light, false)] {
             self.ctx.style_mut_of(theme, |style| {
-                crate::ui::theme::apply_accent(&mut style.visuals, &self.cfg.accent_color);
+                crate::ui::theme::apply_tokens(style, dark, &self.cfg.accent_color);
             });
         }
     }

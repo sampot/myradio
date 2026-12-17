@@ -18,7 +18,13 @@ sources: [SPEC.md v0.2 §6.2/§6.4(legacy), ADR-001]
 
 ### Functional requirements
 
-- **UI-002.F1**(MUST)播放列:Logo、電台名稱、⏮ ⏯/⏸ ⏭ 圖示按鈕(大點擊區域)、音量滑桿(見 AU-002)、狀態指示。
+- **UI-002.F1**(MUST)播放列:Logo、電台名稱、⏮ ⏯/⏸ ⏭ 圖示按鈕(大點擊區域)、音量滑桿(見 AU-002)、狀態指示。[retired; see UI-002.F4]
+- **UI-002.F4**(MUST)播放列新版面(高 ~72px):左段 = 封面
+  (UI-007)+ 電台名稱(粗體)+ codec/位元率(次要色);中段 = ⏮ /
+  大圓形播放鍵(強調色圓底、大點擊區域)/ ⏭;右段 = 細款式音量滑桿
+  (見 AU-002)+ 靜音按鈕。播放中顯示 LIVE 徽章與等化器動畫
+  (UI-006.F5);五態指示(F3)維持於電台名稱旁,造型隨新設計但保留
+  三態編碼(圖示+文字+顏色)。
 - **UI-002.F2**(MUST)「現在播放:Artist - Track Title」marquee 捲動顯示。
 - **UI-002.F3**(MUST)狀態五態 triple 編碼(圖示 + 文字 + 顏色,不 only 靠顏色):
 
@@ -40,7 +46,7 @@ sources: [SPEC.md v0.2 §6.2/§6.4(legacy), ADR-001]
 
 ## Status & gaps
 
-- 已實作。
+- F2/F3 已實作。F4(新版面)未實作(visual refresh 批次);F1 已退役。
 
 ## Open questions
 
