@@ -25,7 +25,7 @@ fn main() {
     while start.elapsed() < std::time::Duration::from_secs(secs) {
         std::thread::sleep(std::time::Duration::from_millis(500));
         let e = start.elapsed().as_secs();
-        if e % 10 == 0 && e > 0 {
+        if e.is_multiple_of(10) && e > 0 {
             eprintln!("[{:>3}s] rss_kb={}", e, rss_kb() / 1024);
         }
     }
