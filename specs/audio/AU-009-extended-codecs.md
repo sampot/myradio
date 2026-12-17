@@ -2,7 +2,7 @@
 id: AU-009
 title: 擴充解碼支援(Opus / HE-AAC)
 domain: audio
-status: proposal
+status: accepted
 impl: todo
 sources: [v0.3.0 產品規劃(2026-12-17 路線 A 決策), ADR-001]
 ---
@@ -62,7 +62,7 @@ Fraunhofer 授權,皆非 GPL、靜態編入、無執行期外部程式);授權�
 ## Open questions
 
 - Q1:fdk-aac(Fraunhofer)授權是否可接受?→ **已定案(ADR-002,2026-12-17)**:
-  BSD 式特別條款、非 GPL;個人使用無障礙;二元散布須保留授權全文並免費
+  BSD 式特別條款、非 GPL;個人使用無障礙;二元散佈須保留授權全文並免費
   提供原始碼(fdk-aac-sys crate 公開原始碼可滿足);無專利授權(個人收聽
   風險低,可單獨回退)。
 - Q2:TS 內封裝 Opus(罕見 stream_type)?→ **定案:不支援**(極罕見,

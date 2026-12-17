@@ -2,7 +2,7 @@
 id: SY-011
 title: 開機啟動(登入時執行)
 domain: system
-status: proposal
+status: accepted
 impl: todo
 sources: [v0.3.0 產品規劃(2026-12-17), SY-004.F2(P1), ADR-001]
 ---
@@ -51,9 +51,10 @@ sources: [v0.3.0 產品規劃(2026-12-17), SY-004.F2(P1), ADR-001]
 
 ## Open questions
 
-- Q1:實作途徑:原生 API 手刻 vs crate(如 auto-launch)?Options:手刻
-  (macOS 需 objc bridge,工作量中)/ 寬容授權 crate(維護風險)。Leaning:
-  spike 評估 crate 品質後定;傾向 crate 若三平台可用,否則手刻。
+- Q1:實作途徑:原生 API 手刻 vs crate(如 auto-launch)?→ **定案(2026-12-17,
+  registry 調查)**:走 crate — `auto-launch` 0.6.1(MIT、30 日下載 413 萬、
+  2026-12 仍活躍更新、支援 Windows/macOS/Linux)。M2 實作時三平台實測
+  (macOS login item 行為差異最大);不可行再回頭手刻並記新問題。
 
 ## Related
 

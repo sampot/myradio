@@ -46,7 +46,7 @@
   2. **HE-AAC/AAC+**:`symphonia-adapter-fdk-aac` 0.2(MIT/Apache-2.0,含
      MPL-2.0 衍生物)→ `fdk-aac` 0.8 → `fdk-aac-sys` 0.5(捆綁 Fraunhofer
      FDK AAC C++ 原始碼,`cc` crate 編譯,含 libSBRdec/SBR 上取樣)。FDK
-     授權為 BSD 式特別條款(**非 GPL**):允許免費重散布;二元散布須保留
+     授權為 BSD 式特別條款(**非 GPL**):允許免費重散佈;二元散佈須保留
      授權全文、並免費提供原始碼予接收者;不得以 Fraunhofer 名義背書;
      **無專利授權**(no patent grant)。
   3. **HLS**:自製 — m3u8 解析 + 段下載 + MPEG-TS audio-only 解多工 →
@@ -68,8 +68,8 @@
   - 建置依賴:C/C++ 編譯器 + cmake(libopus bundled);Windows/Linux 由
     CI 三平台 `build --workspace` 驗證(本地 macOS 通過;push 後確認)。
 - 後果:
-  - 公開發布(二元散布)須履行 FDK 授權義務:保留授權全文(第三方聲明檔)
-    + 免費提供 FDK 原始碼予接收者(`fdk-aac-sys` crate 原始碼公開散布,
+  - 公開發布(二元散佈)須履行 FDK 授權義務:保留授權全文(第三方聲明檔)
+    + 免費提供 FDK 原始碼予接收者(`fdk-aac-sys` crate 原始碼公開散佈,
     可滿足);libopus 為 BSD-3(保留版權聲明)。個人使用無任何障礙。
   - **無專利授權**:本 ADR 不構成專利評估;實務上 AAC 基礎專利多已過期,
     HE-AAC/SBR 專利情境未逐一評估,個人收聽風險低。若日後顧慮,可單獨

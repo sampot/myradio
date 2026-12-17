@@ -2,7 +2,7 @@
 id: AU-008
 title: HLS 串流播放
 domain: audio
-status: proposal
+status: accepted
 impl: todo
 sources: [v0.3.0 產品規劃(2026-12-17 路線 A 決策), ADR-001]
 ---

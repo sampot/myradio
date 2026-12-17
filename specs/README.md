@@ -24,11 +24,11 @@
 | [AU-005](audio/AU-005-icy-metadata.md) | ICY 中繼資料 | audio | accepted | done |
 | [AU-006](audio/AU-006-error-handling.md) | 播放錯誤分類與處理 | audio | accepted | done |
 | [AU-007](audio/AU-007-loop-healing.md) | 循環片段偵測與自癒 | audio | accepted | done |
-| [AU-008](audio/AU-008-hls-playback.md) | HLS 串流播放 | audio | proposal | todo |
-| [AU-009](audio/AU-009-extended-codecs.md) | 擴充解碼支援(Opus / HE-AAC) | audio | proposal | todo |
+| [AU-008](audio/AU-008-hls-playback.md) | HLS 串流播放 | audio | accepted | todo |
+| [AU-009](audio/AU-009-extended-codecs.md) | 擴充解碼支援(Opus / HE-AAC) | audio | accepted | todo |
 | [LI-001](library/LI-001-station-management.md) | 電台庫管理 | library | accepted | done |
 | [LI-002](library/LI-002-favorites-history.md) | 我的最愛與最近收聽 | library | accepted | done |
-| [LI-003](library/LI-003-import-export.md) | 電台清單匯入/匯出與去重強化 | library | proposal | todo |
+| [LI-003](library/LI-003-import-export.md) | 電台清單匯入/匯出與去重強化 | library | accepted | todo |
 | [SR-001](search/SR-001-search.md) | 電台搜尋(本地優先) | search | accepted | done |
 | [SR-002](search/SR-002-local-mirror.md) | 本地目錄鏡像與內建初始資料庫 | search | accepted | done |
 | [UI-001](ui/UI-001-main-window.md) | 主視窗與電台清單 | ui | accepted | done |
@@ -45,7 +45,7 @@
 | [SY-008](system/SY-008-packaging.md) | 打包與發布 | system | accepted | partial(Win/Linux 實機抽驗) |
 | [SY-009](system/SY-009-maintainability.md) | 可維護性 | system | accepted | done |
 | [SY-010](system/SY-010-privacy.md) | 隱私與網路紀律 | system | accepted | done |
-| [SY-011](system/SY-011-login-item.md) | 開機啟動(登入時執行) | system | proposal | todo |
+| [SY-011](system/SY-011-login-item.md) | 開機啟動(登入時執行) | system | accepted | todo |
 
 ## 舊 ID 對照(SPEC.md v0.2 → specs/,ADR-001)
 
