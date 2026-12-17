@@ -12,6 +12,7 @@ pub mod buffer;
 pub mod codec_registry;
 pub mod decode;
 pub mod engine;
+pub mod hls;
 pub mod icy;
 pub mod loopcheck;
 pub mod output;
