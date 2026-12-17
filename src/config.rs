@@ -19,6 +19,8 @@ pub struct Config {
     pub muted: bool,
     /// "system" | "dark" | "light" (P1: manual switch)
     pub theme: String,
+    /// 強調色 preset key(UI-004.F4;""=預設,不覆寫)
+    pub accent_color: String,
     /// e.g. "zh-Hant" (P1: i18n)
     pub language: String,
     /// "tray" | "quit" — what closing the window does (FR-09)
@@ -51,6 +53,7 @@ impl Default for Config {
             volume: 80,
             muted: false,
             theme: "system".into(),
+            accent_color: String::new(),
             language: "zh-Hant".into(),
             close_behavior: "tray".into(),
             buffer_target_secs: 8,
@@ -133,6 +136,10 @@ impl Config {
         if !matches!(self.theme.as_str(), "system" | "dark" | "light") {
             self.theme = "system".into();
         }
+        // 未知 accent 清空(回落預設;UI-004.F4)。
+        if !crate::ui::theme::is_known_accent(&self.accent_color) {
+            self.accent_color = String::new();
+        }
     }
 }
 
@@ -189,6 +196,18 @@ mod tests {
         assert_eq!(c.rb_sync_days, 90);
         assert_eq!(c.close_behavior, "tray");
         assert_eq!(c.window.width, 320);
+    }
+
+    // spec: UI-004.F4(accent_color:預設空;未知 key 清空;已知保留)
+    #[test]
+    fn accent_color_default_and_sanitize() {
+        assert_eq!(Config::default().accent_color, "");
+        let mut unknown: Config = serde_json::from_str(r#"{"accent_color": "chartreuse"}"#).unwrap();
+        unknown.sanitize();
+        assert_eq!(unknown.accent_color, "", "未知 accent 應清空(回落預設)");
+        let mut known: Config = serde_json::from_str(r#"{"accent_color": "blue"}"#).unwrap();
+        known.sanitize();
+        assert_eq!(known.accent_color, "blue");
     }
 
     #[test]

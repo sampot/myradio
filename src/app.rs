@@ -220,6 +220,12 @@ impl MyRadioApp {
             "light" => ctx.set_theme(egui::ThemePreference::Light),
             _ => {}
         }
+        // 強調色(UI-004.F4):施加於深淺兩套 visuals(空 key 為 no-op 重置)。
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            ctx.style_mut_of(theme, |style| {
+                crate::ui::theme::apply_accent(&mut style.visuals, &cfg.accent_color);
+            });
+        }
         let controls = AppControls::new(engine.sender(), ctx.clone());
         controls.volume.store(volume, std::sync::atomic::Ordering::Relaxed);
         controls.muted.store(muted, std::sync::atomic::Ordering::Relaxed);
@@ -479,6 +485,53 @@ impl MyRadioApp {
     /// 匯入衝突策略切換(LI-003.F2)。
     pub fn set_import_strategy(&mut self, s: portable::ImportStrategy) {
         self.import_strategy = s;
+    }
+
+    /// 主題三態切換(UI-004.F3):立即生效並持久化。
+    pub fn set_theme(&mut self, v: &str) {
+        if !matches!(v, "system" | "dark" | "light") || self.cfg.theme == v {
+            return;
+        }
+        self.cfg.theme = v.into();
+        self.save_cfg();
+        match v {
+            "dark" => self.ctx.set_theme(egui::ThemePreference::Dark),
+            "light" => self.ctx.set_theme(egui::ThemePreference::Light),
+            // eframe 於 system 下自動跟隨 OS。
+            _ => self.ctx.set_theme(egui::ThemePreference::System),
+        }
+        // 主題切換會重建 visuals → 強調色立即補回。
+        self.refresh_accent_now();
+    }
+
+    /// 強調色切換(UI-004.F4):""=預設;立即生效並持久化。
+    pub fn set_accent(&mut self, key: &str) {
+        if self.cfg.accent_color == key {
+            return;
+        }
+        self.cfg.accent_color = key.into();
+        self.save_cfg();
+        self.refresh_accent_now();
+    }
+
+    /// 每幀 cheap check:強調色被 egui/eframe 重建 visuals 沖掉時補回。
+    fn refresh_accent(&self, ctx: &egui::Context) {
+        let Some(expected) = crate::ui::theme::preset_color(&self.cfg.accent_color) else {
+            return; // 預設(空)不檢、不施加
+        };
+        let current = ctx.style_of(ctx.theme()).visuals.selection.bg_fill;
+        if current != egui::Color32::from_rgb(expected[0], expected[1], expected[2]) {
+            self.refresh_accent_now();
+        }
+    }
+
+    /// 立即把強調色施加到深淺兩套 visuals(空 key → 回預設)。
+    fn refresh_accent_now(&self) {
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            self.ctx.style_mut_of(theme, |style| {
+                crate::ui::theme::apply_accent(&mut style.visuals, &self.cfg.accent_color);
+            });
+        }
     }
 
     /// Persist immediately (settings edits should not depend on a clean quit).
@@ -1124,6 +1177,7 @@ impl App for MyRadioApp {
     /// in the channel with no effect.
     fn logic(&mut self, _ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let ctx = self.ctx.clone();
+        self.refresh_accent(&ctx);
         self.poll_engine_events();
         self.track_window(&ctx);
         self.poll_tray(&ctx);

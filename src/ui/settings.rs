@@ -39,6 +39,37 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
             }
             ui.add_space(8.0);
 
+            // --- 外觀 (UI-004.F3/F4) ---
+            ui.strong("外觀");
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                for (key, label) in [("system", "跟隨系統"), ("dark", "深色"), ("light", "淺色")] {
+                    if ui.radio(app.cfg.theme == key, label).clicked() {
+                        app.set_theme(key);
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("強調色:");
+                if ui.small_button("預設").clicked() {
+                    app.set_accent("");
+                }
+                for (key, label, rgb) in crate::ui::theme::ACCENT_PRESETS {
+                    let selected = app.cfg.accent_color == key;
+                    let mut btn = egui::Button::new("")
+                        .fill(egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]))
+                        .min_size(egui::vec2(18.0, 18.0));
+                    if selected {
+                        btn = btn.stroke(egui::Stroke::new(2.0, egui::Color32::GRAY));
+                    }
+                    if ui.add(btn).clicked() {
+                        app.set_accent(key);
+                    }
+                    ui.label(RichText::new(label).small());
+                }
+            });
+            ui.add_space(8.0);
+
             // --- 播放 ---
             ui.strong("播放");
             ui.add_space(2.0);
