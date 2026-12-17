@@ -12,6 +12,7 @@ pub mod buffer;
 pub mod decode;
 pub mod engine;
 pub mod icy;
+pub mod loopcheck;
 pub mod output;
 pub mod reconnect;
 pub mod stream;
@@ -119,6 +120,9 @@ pub enum Event {
     /// Volume/mute changed (echo of `SetVolume`/`SetMuted`, including
     /// changes made from tray/hotkeys) → UI syncs its sliders.
     Volume { volume: u8, muted: bool },
+    /// 目前串流重複播放相同訊框(疑似上游來源的循環宣傳片段)。
+    /// 非終止性:播放繼續,UI 可據此尋找並切換替代來源(v0.1.1)。
+    StreamSuspectLoop { station_id: i64 },
 }
 
 /// Shared playback gain (f32 bits): 0.0 when muted, vol/100 otherwise.

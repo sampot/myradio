@@ -19,6 +19,7 @@ use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlyS
 use symphonia::core::meta::MetadataOptions;
 
 use crate::audio::buffer::AudioBuffer;
+use crate::audio::loopcheck::LoopDetector;
 use crate::audio::stream::{Chunk, SessionEnd};
 use crate::audio::stream_err::StreamError;
 use crate::audio::{read_gain, GainRef};
@@ -32,6 +33,9 @@ pub enum Ctrl {
     Failed(StreamError),
     /// The session ended (stream closed, decode error, …).
     Ended(SessionEnd),
+    /// 串流內容疑似循環片段(見 [`crate::audio::loopcheck`])。非終止性:
+    /// 解碼續行,引擎轉發為 [`crate::audio::Event::StreamSuspectLoop`]。
+    SuspectLoop,
 }
 
 /// Engine → decode thread: the output device configuration to convert to.
@@ -280,10 +284,17 @@ pub fn run(
     let mut conv = Converter::new(rate, ch, dev.rate, dev.ch as usize);
     let mut decoded: Vec<f32> = Vec::with_capacity(8192);
     let mut converted: Vec<f32> = Vec::with_capacity(8192);
+    // v0.1.1:偵測循環宣傳片段(失效來源的 teaser loop)。每個 packet
+    // 位元組算一次雜湊,成本可忽略(~300B × ~40 fps)。
+    let mut loopcheck = LoopDetector::new();
 
     let end = loop {
         match fmt.next_packet() {
             Ok(Some(packet)) => {
+                if loopcheck.feed(&packet.data) {
+                    // 非阻塞:引擎暫時忙無妨,送不出就放棄這次提示。
+                    let _ = ctrl_tx.try_send(Ctrl::SuspectLoop);
+                }
                 match decoder.decode(&packet) {
                     Ok(buf) => {
                         let n = buf.samples_interleaved();

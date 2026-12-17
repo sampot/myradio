@@ -268,6 +268,11 @@ impl EngineState {
                     terminal = Some(Terminal::End(end));
                     break;
                 }
+                Ctrl::SuspectLoop => {
+                    // 非終止性:播放繼續,只轉發給 UI(它會尋找替代來源)。
+                    let sid = sess.station.id;
+                    self.emit(Event::StreamSuspectLoop { station_id: sid });
+                }
             }
         }
 
@@ -895,6 +900,48 @@ mod tests {
             wait_for(&events, |e| matches!(e, Event::State(PlayerState::Playing)), Duration::from_secs(60)),
             "did not return to Playing at the end"
         );
+
+        cmd_tx.send(Command::Stop).unwrap();
+        stop.store(true, Relaxed);
+        let _ = handle.join();
+    }
+
+    /// v0.1.1 端對端(手動執行,需網路):真實的失效來源 — Radio
+    /// Browser 條目 "ICRT"(n03.rcs.revma.com)提供 11.2 秒循環
+    /// teaser。HTTP/解碼/輸出全部正常,唯觀測到 `StreamSuspectLoop`
+    /// 事件才算通過。增益設 0(靜音)所以不會出聲。
+    ///
+    /// 跑法:`cargo test -p myradio e2e_suspect_loop -- --ignored --nocapture`
+    /// 時長約 2 分鐘(偵測需 1024+ 訊框 ≈ 45–60 秒串流內容)。
+    #[test]
+    #[ignore = "端對端:需網路,約 2 分鐘"]
+    fn e2e_suspect_loop_teaser() {
+        const TEASER: &str = "http://n03.rcs.revma.com/x27mfpztxp3vv";
+        let (cmd_tx, cmd_rx) = bounded::<Command>(64);
+        let (event_tx, event_rx) = bounded::<Event>(256);
+        let stop = Arc::new(AtomicBool::new(false));
+        let gain = Arc::new(AtomicU32::new(0.0f32.to_bits())); // 靜音
+        let events = collector(event_rx);
+
+        let stop_for_thread = stop.clone();
+        let handle = thread::spawn(move || {
+            let mut st = EngineState::new(cmd_rx, event_tx, stop_for_thread, gain, 8);
+            st.run_loop();
+        });
+
+        cmd_tx.send(Command::Play(station(99, "ICRT-teaser", TEASER))).unwrap();
+
+        // 先確認播放看起來正常(這就是此 bug 險惡的地方)。
+        let playing = wait_for(&events, |e| matches!(e, Event::State(PlayerState::Playing)), Duration::from_secs(30));
+        assert!(playing, "teaser 串流應該能正常進入 Playing");
+
+        // 然後必須偵測到循環片段。
+        let suspect = wait_for(
+            &events,
+            |e| matches!(e, Event::StreamSuspectLoop { station_id: 99 }),
+            Duration::from_secs(120),
+        );
+        assert!(suspect, "expected StreamSuspectLoop, got {:?}", events.lock().unwrap());
 
         cmd_tx.send(Command::Stop).unwrap();
         stop.store(true, Relaxed);

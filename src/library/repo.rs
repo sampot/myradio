@@ -40,6 +40,26 @@ impl Station {
     pub fn play_url(&self) -> &str {
         self.url_resolved.as_deref().filter(|s| !s.is_empty()).unwrap_or(&self.url)
     }
+
+    /// 轉成 [NewStation](保留所有欄位)— 編輯器與 v0.1.1 串流自愈
+    /// (替換播放 URL)使用。`play_count`/`sort_order` 等非編輯欄位除外。
+    pub fn to_new_station(&self) -> NewStation {
+        NewStation {
+            rb_uuid: self.rb_uuid.clone(),
+            name: self.name.clone(),
+            url: self.url.clone(),
+            url_resolved: self.url_resolved.clone(),
+            homepage: self.homepage.clone(),
+            favicon: self.favicon.clone(),
+            tags: self.tags.clone(),
+            country: self.country.clone(),
+            countrycode: self.countrycode.clone(),
+            language: self.language.clone(),
+            codec: self.codec.clone(),
+            bitrate: self.bitrate,
+            is_hls: self.is_hls,
+        }
+    }
 }
 
 /// Input for add/update (UI editor + future search import).

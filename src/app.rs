@@ -56,6 +56,9 @@ enum SearchOutcome {
     Err(String),
 }
 
+/// 替代來源搜尋 worker 的結果:(station_id, 候選列表或錯誤)。
+type HealOutcome = (i64, Result<Vec<SearchStation>, String>);
+
 /// Library tabs (FR-08 / T1.19).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
@@ -102,6 +105,13 @@ pub struct MyRadioApp {
     search_last_edit: Option<std::time::Instant>,
     /// Params of the in-flight/last sent search (dedupe re-fires).
     search_inflight: Option<crate::search::SearchParams>,
+
+    // --- 串流自愈(v0.1.1:循環片段偵測 → 替代來源)---
+    heal_tx: crossbeam_channel::Sender<HealOutcome>,
+    heal_rx: Receiver<HealOutcome>,
+    /// 本次執行已做過自癒切換的 station_id(每電台最多自動切換一次,
+    /// 防止在「全部來源都壞」之間抖動)。
+    heal_tried: std::collections::HashSet<i64>,
 
     // --- history bookkeeping (FR-02) ---
     /// (station_id, history_row_id) of the currently open play_history row.
@@ -175,6 +185,7 @@ impl MyRadioApp {
             );
         }
 
+        let (heal_tx, heal_rx) = bounded::<HealOutcome>(8);
         let mut app = Self {
             repo,
             repo_warning,
@@ -195,6 +206,9 @@ impl MyRadioApp {
             },
             search_last_edit: None,
             search_inflight: None,
+            heal_tx,
+            heal_rx,
+            heal_tried: std::collections::HashSet::new(),
             settings: SettingsState::default(),
             open_history: None,
             volume,
@@ -510,6 +524,7 @@ impl MyRadioApp {
 
     fn poll_engine_events(&mut self) {
         self.poll_search();
+        self.poll_heal();
         for ev in self.engine.poll_events() {
             match ev {
                 Event::State(s) => {
@@ -549,6 +564,104 @@ impl MyRadioApp {
                         self.close_history();
                     }
                 }
+                Event::StreamSuspectLoop { station_id } => self.handle_suspect_loop(station_id),
+            }
+        }
+    }
+
+    // --- 串流自愈(v0.1.1)---
+    //
+    // 引擎偵測到串流重複播放相同訊框(循環宣傳片段 — 常見於 Radio
+    // Browser 的失效條目:HTTP 層一切正常,內容卻是十幾秒的 loop)。
+    // 對 RB 電台:背景搜尋同名條目,自動切換到收聽次數最高的替代
+    // 來源並更新 DB;其它電台只提示。每電台每次執行最多自動切換
+    // 一次,避免在「全部來源都壞」之間抖動。
+
+    /// 引擎回報疑似循環片段。啟動(或忽略)自癒流程。
+    fn handle_suspect_loop(&mut self, station_id: i64) {
+        let Some(s) = self.station_by_id(station_id) else { return };
+        tracing::warn!(station_id, name = %s.name, url = %s.play_url(), "串流疑似循環片段");
+        if !self.heal_tried.insert(station_id) {
+            self.repo_warning = Some(format!(
+                "「{}」仍疑似循環片段 — 已嘗試切換替代來源但問題持續,請手動確認串流 URL",
+                s.name
+            ));
+            return;
+        }
+        let Some(uuid) = s.rb_uuid.clone() else {
+            self.repo_warning = Some(format!(
+                "「{}」串流疑似循環片段(非 Radio Browser 電台,無法自動尋找替代來源)",
+                s.name
+            ));
+            return;
+        };
+        self.repo_warning = Some(format!("「{}」串流疑似循環片段,正在 Radio Browser 尋找替代來源…", s.name));
+        let name = s.name.clone();
+        let current = s.play_url().to_string();
+        let tx = self.heal_tx.clone();
+        std::thread::spawn(move || {
+            let params = crate::search::SearchParams { name, limit: 20, ..Default::default() };
+            let outcome = match rb::search(&params) {
+                Ok(list) => Ok(heal_candidates(list, &uuid, &current)),
+                Err(e) => Err(e.to_string()),
+            };
+            let _ = tx.send((station_id, outcome));
+        });
+    }
+
+    /// 輪詢替代來源搜尋 worker(每幀由 `poll_engine_events` 呼叫)。
+    fn poll_heal(&mut self) {
+        while let Ok((station_id, outcome)) = self.heal_rx.try_recv() {
+            match outcome {
+                Err(e) => {
+                    tracing::warn!(error = %e, "替代來源搜尋失敗");
+                    self.repo_warning = Some(format!("替代來源搜尋失敗:{e}"));
+                }
+                Ok(cands) => {
+                    let Some(best) = cands.first().cloned() else {
+                        self.repo_warning = Some("找不到替代來源 — 請手動確認串流 URL".to_string());
+                        continue;
+                    };
+                    self.apply_heal(station_id, &best);
+                }
+            }
+        }
+    }
+
+    /// 套用自癒:更新 DB 的播放 URL(候選 uuid 未被佔用一併更新),
+    /// 然後以新 URL 重播。
+    fn apply_heal(&mut self, station_id: i64, best: &SearchStation) {
+        let Some(s) = self.station_by_id(station_id) else { return };
+        let Some(new_url) = best.url_resolved.clone().filter(|u| !u.trim().is_empty()) else { return };
+        // 候選的 uuid 若已被其他電台持有,保留本電台原 uuid(UNIQUE 約束)。
+        let take_uuid = !self.repo.exists_uuid(&best.stationuuid).unwrap_or(true);
+        let mut new = s.to_new_station();
+        new.url = new_url.clone();
+        new.url_resolved = Some(new_url.clone());
+        if take_uuid {
+            new.rb_uuid = Some(best.stationuuid.clone());
+        }
+        match self.repo.update(station_id, &new) {
+            Ok(_) => {
+                tracing::info!(
+                    station_id,
+                    url = %new_url,
+                    candidate = %best.name,
+                    clicks = best.clickcount.unwrap_or(-1),
+                    "循環片段自癒:已切換至替代來源"
+                );
+                self.repo_warning = Some(format!(
+                    "「{}」原串流疑似循環片段,已切換至替代來源「{}」(Radio Browser)",
+                    s.name, best.name
+                ));
+                self.reload_stations();
+                if let Some(s2) = self.station_by_id(station_id) {
+                    self.play_station(&s2);
+                }
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "切換替代來源失敗");
+                self.repo_warning = Some(format!("切換替代來源失敗:{e}"));
             }
         }
     }
@@ -809,5 +922,64 @@ impl Drop for MyRadioApp {
         // Close any dangling history row (app killed mid-play).
         let _ = self.repo.close_open_history();
         self.engine.shutdown();
+    }
+}
+
+/// 替代來源候選篩選:排除本電台自身的 uuid、目前播放中的 URL、
+/// HLS(不支援)與沒有 resolved URL 的條目。輸入已由 RB client 按
+/// clickcount 遞減排序,取第一個即為「最多數人在聽的正常來源」。
+fn heal_candidates(list: Vec<SearchStation>, exclude_uuid: &str, current_url: &str) -> Vec<SearchStation> {
+    list.into_iter()
+        .filter(|c| c.stationuuid != exclude_uuid)
+        .filter(|c| {
+            c.url_resolved
+                .as_deref()
+                .is_some_and(|u| !u.trim().is_empty() && u != current_url)
+        })
+        .filter(|c| !c.is_hls())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ss(uuid: &str, url: Option<&str>, clicks: i64, hls: i64) -> SearchStation {
+        serde_json::from_value(serde_json::json!({
+            "stationuuid": uuid,
+            "name": "Test FM",
+            "url_resolved": url,
+            "clickcount": clicks,
+            "hls": hls,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn heal_candidates_filters_self_current_and_hls() {
+        let current = "http://teaser.example/live";
+        let list = vec![
+            ss("self-uuid", Some(current), 100, 0),          // 本電台自己
+            ss("same-url", Some(current), 90, 0),             // 相同 URL(換湯不藥)
+            ss("hls-one", Some("http://x/playlist.m3u8"), 80, 1), // HLS 不支援
+            ss("good", Some("http://good.example/live"), 70, 0),  // ← 正解
+            ss("no-url", None, 60, 0),                        // 沒有 resolved URL
+            ss("blank-url", Some("  "), 50, 0),               // 空白 URL
+        ];
+        let out = heal_candidates(list, "self-uuid", current);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].stationuuid, "good");
+    }
+
+    #[test]
+    fn heal_candidates_preserves_order() {
+        // client 已按 clickcount 遞減排序 → 候選順序保持,取第一個即最佳。
+        let list = vec![
+            ss("a", Some("http://a/"), 100, 0),
+            ss("b", Some("http://b/"), 50, 0),
+        ];
+        let out = heal_candidates(list, "other", "http://current/");
+        let ids: Vec<&str> = out.iter().map(|s| s.stationuuid.as_str()).collect();
+        assert_eq!(ids, vec!["a", "b"]);
     }
 }

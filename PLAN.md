@@ -239,3 +239,25 @@ crossbeam-channel = "…"   # 或 std::sync::mpsc
 - M0 結論寫入 `docs/M0-RESULTS.md`,並回填 `SPEC.md` §7 格式矩陣
 - 每個里程碑結束做 15 分鐘覆盤:實際 vs 預估、風險狀態更新
 - 工時偏差 > 150%:更新本文件並在對話中同步
+
+---
+
+## 12. v0.1.1 — 串流強固性(發布後修固,2026-12-17)
+
+起因:v0.1.0 發布後使用者回報「透過搜尋加入的電台(如 ICRT)只播放一小段聲音」。
+根因:Radio Browser 條目的伺服器只發 11.2 秒宣傳循環片段(HTTP/解碼/輸出全部正常)。
+
+### 12.1 任務(FR-14)
+
+- [x] T4.1 循環片段偵測器(`src/audio/loopcheck.rs`):編碼框 FNV-1a 雜湊重複率;≥1024 框且 ≥60% → 疑似循環;單元測試含 ICRT teaser 形狀迴歸
+- [x] T4.2 解碼管線整合:每個 packet 餵入偵測器;`Ctrl::SuspectLoop` → `Event::StreamSuspectLoop`(非終止性,播放不中斷)
+- [x] T4.3 UI 層自癒:RB 來源電台背景搜尋同名條目(排除自身 uuid/當前 URL/HLS)→ 自動切換 clickcount 最高者並寫回 DB;每電台每次執行上限一次;狀態列提示
+- [x] T4.4 手動 DB 修正:使用者庫中 ICRT(id=3)URL 換為 live 條目(n27a-eu)
+- [x] T4.5 端對端迴歸測試(ignored):真實 teaser URL 全鏈路(實測 14 秒偵測成功)
+- [x] T4.6 文件:SPEC FR-14、CHANGELOG 0.1.1、版本號 0.1.1
+
+### 12.2 出口條件
+
+- [x] 正常電台零誤報(60 項單元測試 + 既有 52 項全過)
+- [x] 真實失效條目自動偵測(端對端測試通過)
+- [x] clippy 零警告
