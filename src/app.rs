@@ -16,6 +16,7 @@ use crate::hotkeys::HotkeyManager;
 use crate::library::{portable, NewStation, Station, StationRepo};
 use crate::search::{localdb, seed, sync as rbsync, SearchStation, SearchParams, client as rb};
 use crate::tray::{TrayAction, TrayController};
+use crate::ui::theme;
 
 /// Search results page size (FR-07: 單頁 50 筆).
 pub const SEARCH_PAGE: u32 = 50;
@@ -1405,6 +1406,17 @@ impl App for MyRadioApp {
                 });
             });
         });
+
+        // 左側導航邊欄(UI-001.F7);底部播放列橫跨全寬。
+        egui::Panel::left("nav")
+            .exact_size(200.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::NONE.fill(theme::palette(ctx.theme() == egui::Theme::Dark).surface),
+            )
+            .show(ui, |ui| {
+                crate::ui::nav::draw(self, ui);
+            });
 
         egui::Panel::bottom("player").show(ui, |ui| {
             crate::ui::player_bar::draw(self, ui);

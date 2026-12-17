@@ -72,7 +72,7 @@ Requirements covered by this plan:
 - [x] T1 (UI-006.F1) palette/tokens + 全域 Visuals;收編硬編碼色
       (palette/apply_tokens 落地並接進 app.rs;散落硬編碼色收編隨
       T3/T5/T6 各视图改動時進行)
-- [ ] T2 (UI-001.F7 + UI-006.F3) 左側導航邊欄 + 選取態
+- [x] T2 (UI-001.F7 + UI-006.F3) 左側導航邊欄 + 選取態
 - [ ] T3 (UI-006.F2/F4) 清單列卡片化(pill badge、hover、左豎條)+ 空狀態
 - [ ] T4 (UI-007.F1–F4, N1–N2) 封面系統:磁碟/行程快取、背景下載、
       字母頭像 fallback

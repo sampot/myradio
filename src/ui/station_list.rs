@@ -6,24 +6,7 @@ use egui::{Color32, RichText, Ui};
 use crate::app::{MyRadioApp, Tab};
 
 pub fn draw(app: &mut MyRadioApp, ui: &mut Ui) {
-    // Tab strip (T1.19)
-    ui.horizontal(|ui| {
-        for (tab, label) in [(Tab::All, "全部"), (Tab::Favorites, "我的最愛"), (Tab::Recent, "最近收聽")] {
-            if ui.selectable_label(app.tab == tab, label).clicked() {
-                app.tab = tab;
-            }
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.small_button("🔍 搜尋").clicked() {
-                app.open_search();
-            }
-            if ui.small_button("＋ 新增電台").clicked() {
-                app.open_editor_add();
-            }
-        });
-    });
-    ui.separator();
-
+    // 導航已移至左側邊欄(UI-001.F7,src/ui/nav.rs);此處僅繪清單。
     let stations = app.visible_stations();
     if stations.is_empty() {
         ui.add_space(24.0);
