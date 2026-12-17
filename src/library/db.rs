@@ -5,10 +5,12 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::Connection;
+use rusqlite::{params, Connection};
+
+use crate::library::normalize::normalize_url;
 
 /// Current schema version. Bump when adding a migration below.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 pub(crate) const SCHEMA_V1: &str = r#"
 CREATE TABLE stations (
@@ -95,16 +97,49 @@ fn corrupt_backup_path(path: &Path) -> PathBuf {
 }
 
 /// Apply all migrations newer than `PRAGMA user_version`.
-fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+pub(crate) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version < 1 {
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(SCHEMA_V1)?;
-        tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
+        tx.execute_batch("PRAGMA user_version = 1")?;
         tx.commit()?;
-        tracing::info!("schema migrated to v{SCHEMA_VERSION}");
+        tracing::info!("schema migrated to v1");
     }
-    // Future: if version < 2 { ... }
+    let v2: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if v2 < 2 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch("ALTER TABLE stations ADD COLUMN url_normalized TEXT")?;
+        // 回填:正規化鍵由 Rust 端計算(規則見 library::normalize,LI-003.F3)。
+        let mut stmt = tx.prepare("SELECT id, url FROM stations")?;
+        let rows: Vec<(i64, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, rusqlite::Error>>()?;
+        drop(stmt);
+        for (id, url) in &rows {
+            tx.execute(
+                "UPDATE stations SET url_normalized = ?1 WHERE id = ?2",
+                params![normalize_url(url), id],
+            )?;
+        }
+        // 放寬 LI-001.F3:原始 url UNIQUE → 正規化鍵 UNIQUE(舊索引移除;
+        // 正規化鍵唯一已蘊含原始 url 唯一)。
+        tx.execute_batch("DROP INDEX IF EXISTS idx_stations_url")?;
+        match tx.execute_batch(
+            "CREATE UNIQUE INDEX idx_stations_url_normalized ON stations(url_normalized)",
+        ) {
+            Ok(()) => {}
+            Err(e) => {
+                // 舊庫正規化後有重複:不破壞資料,降級為非唯一索引;
+                // 新重複由應用層檢查(repo::find_duplicate)守。
+                tracing::warn!(error = %e, "normalized URL duplicates in legacy data; unique index downgraded");
+                tx.execute_batch("CREATE INDEX idx_stations_url_normalized ON stations(url_normalized)")?;
+            }
+        }
+        tx.execute_batch("PRAGMA user_version = 2")?;
+        tx.commit()?;
+        tracing::info!("schema migrated to v2");
+    }
     Ok(())
 }
 
@@ -174,6 +209,78 @@ mod tests {
         let v: i64 = conn2.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(v, SCHEMA_VERSION);
         drop(conn2);
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// 建一個 v1 舊庫(SCHEMA_V1、無 url_normalized 欄位)並塞資料。
+    fn make_v1_db(path: &Path, rows: &[(&str, &str)]) {
+        use rusqlite::params;
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(SCHEMA_V1).unwrap();
+        conn.execute_batch("PRAGMA user_version = 1").unwrap();
+        for (name, url) in rows {
+            conn.execute("INSERT INTO stations(name, url) VALUES (?1, ?2)", params![name, url])
+                .unwrap();
+        }
+        drop(conn);
+    }
+
+    // spec: LI-003.F3(migration v2:回填正規化鍵 + UNIQUE 索引)
+    #[test]
+    fn migrate_v2_backfills_normalized_keys() {
+        let path = temp_path("v2backfill");
+        make_v1_db(
+            &path,
+            &[("A", "https://A.Example:443/stream/"), ("B", "http://b.example:80/x")],
+        );
+        let (conn, _) = open(&path).unwrap();
+        let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, 2);
+        let na: String = conn
+            .query_row("SELECT url_normalized FROM stations WHERE name = 'A'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(na, "https://a.example/stream");
+        let nb: String = conn
+            .query_row("SELECT url_normalized FROM stations WHERE name = 'B'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(nb, "http://b.example/x");
+        // UNIQUE 索引生效:插入相同正規化鍵被拒。
+        let dup = conn.execute(
+            "INSERT INTO stations(name, url, url_normalized) VALUES ('C', 'https://x.example/y', 'https://a.example/stream')",
+            [],
+        );
+        assert!(dup.is_err(), "unique index should reject normalized duplicate");
+        drop(conn);
+        std::fs::remove_file(&path).ok();
+    }
+
+    // spec: LI-003.F3(舊庫正規化後有重複:migration 不破壞資料,索引降級)
+    #[test]
+    fn migrate_v2_keeps_rows_on_normalized_collision() {
+        let path = temp_path("v2collision");
+        // 兩筆 v1 資料正規化後同鍵(大小寫/預設埠/尾斜線差異)。
+        make_v1_db(
+            &path,
+            &[("A", "https://A.Example/stream/"), ("B", "https://a.example:443/stream")],
+        );
+        let (conn, _) = open(&path).unwrap();
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM stations", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 2, "migration must not drop rows");
+        let d: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM stations WHERE url_normalized = 'https://a.example/stream'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(d, 2);
+        // 降級為非唯一索引:第三筆同鍵可入(應用層檢查守新的重複)。
+        conn.execute(
+            "INSERT INTO stations(name, url, url_normalized) VALUES ('C', 'https://x.example/y', 'https://a.example/stream')",
+            [],
+        )
+        .expect("downgraded index should allow insert");
+        drop(conn);
         std::fs::remove_file(&path).ok();
     }
 }

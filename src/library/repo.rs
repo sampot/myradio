@@ -11,6 +11,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::db;
+use super::normalize::normalize_url;
 
 /// A station row.
 #[derive(Debug, Clone, PartialEq)]
@@ -145,6 +146,13 @@ fn row_to_station(row: &rusqlite::Row) -> rusqlite::Result<Station> {
     })
 }
 
+/// `find_duplicate` 的列掃描(name, url_normalized, url_resolved, rb_uuid)。
+type DupRow = (String, Option<String>, Option<String>, Option<String>);
+
+fn scan_dup_row(row: &rusqlite::Row) -> rusqlite::Result<DupRow> {
+    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+}
+
 impl StationRepo {
     /// Open `<app_dir>/myradio.db` (the standard location).
     pub fn open_default() -> rusqlite::Result<StationRepo> {
@@ -166,7 +174,7 @@ impl StationRepo {
     /// unusable — changes then live only for the session).
     pub fn open_in_memory() -> StationRepo {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(super::db::SCHEMA_V1).unwrap();
+        db::migrate(&conn).unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
         StationRepo { conn, rebuilt: false }
     }
@@ -218,42 +226,88 @@ impl StationRepo {
         Ok(n > 0)
     }
 
-    pub fn url_exists(&self, url: &str, exclude_id: Option<i64>) -> rusqlite::Result<bool> {
+    /// 正規化重複檢查(LI-003.F3;舊 FR-01/FR-07 語意的正規化延伸)。
+    ///
+    /// 候選與既有筆互為重複的條件(正規化後比較):
+    /// - 候選 url 正規化鍵 == 既有 url 正規化鍵(`url_normalized` 欄);
+    /// - rb_uuid 相同;
+    /// - 候選 url_resolved 正規化鍵 == 既有 url 正規化鍵;
+    /// - 候選 url 或 url_resolved 正規化鍵 == 既有 url_resolved 正規化。
+    ///
+    /// 回傳衝突筆的名稱(供日誌)。庫規模小(數千筆以內),全表掃描成本
+    /// 可忽;換取語意單純與正確。
+    fn find_duplicate(&self, cand: &NewStation, exclude_id: Option<i64>) -> rusqlite::Result<Option<String>> {
+        let cnorm = normalize_url(&cand.url);
+        let cres = cand
+            .url_resolved
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(normalize_url);
         let sql = match exclude_id {
-            Some(_) => "SELECT 1 FROM stations WHERE (url = ?1 OR url_resolved = ?1) AND id != ?2",
-            None => "SELECT 1 FROM stations WHERE url = ?1 OR url_resolved = ?1",
+            Some(_) => "SELECT name, url_normalized, url_resolved, rb_uuid FROM stations WHERE id != ?1",
+            None => "SELECT name, url_normalized, url_resolved, rb_uuid FROM stations",
         };
         let mut stmt = self.conn.prepare(sql)?;
-        let found = match exclude_id {
-            Some(ex) => stmt.exists(params![url, ex])?,
-            None => stmt.exists(params![url])?,
+        let rows = match exclude_id {
+            Some(id) => stmt.query_map(params![id], scan_dup_row)?,
+            None => stmt.query_map([], scan_dup_row)?,
         };
-        Ok(found)
+        for row in rows {
+            let (name, en, er, eu) = row?;
+            if en.as_deref() == Some(cnorm.as_str()) {
+                return Ok(Some(name));
+            }
+            if let (Some(cu), Some(eu)) = (cand.rb_uuid.as_deref(), eu.as_deref()) {
+                if cu == eu {
+                    return Ok(Some(name));
+                }
+            }
+            if let Some(cr) = cres.as_deref() {
+                if en.as_deref() == Some(cr) {
+                    return Ok(Some(name));
+                }
+            }
+            if let Some(raw) = er.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                let er_norm = normalize_url(raw);
+                if er_norm == cnorm || cres.as_deref() == Some(er_norm.as_str()) {
+                    return Ok(Some(name));
+                }
+            }
+        }
+        Ok(None)
     }
 
     // --- mutations ---
 
     pub fn add(&self, new: &NewStation) -> Result<Station, AddError> {
-        if self.url_exists(&new.url, None)? {
+        // 正規化鍵/rb_uuid/url_resolved 碰撞檢查(LI-003.F3;舊 FR-01 語意)。
+        if let Some(dup) = self.find_duplicate(new, None)? {
+            tracing::debug!(duplicate_of = %dup, url = %new.url, "station add rejected: duplicate");
             return Err(AddError::DuplicateUrl(new.url.clone()));
-        }
-        // A station whose *resolved* mirror collides with an existing one is
-        // a duplicate too (FR-01).
-        if let Some(res) = &new.url_resolved {
-            if self.url_exists(res, None)? {
-                return Err(AddError::DuplicateUrl(new.url.clone()));
-            }
         }
         let next_order: i64 =
             self.conn.query_row("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM stations", [], |r| r.get(0))?;
         self.conn.execute(
-            "INSERT INTO stations (rb_uuid, name, url, url_resolved, homepage, favicon, tags, \
+            "INSERT INTO stations (rb_uuid, name, url, url_normalized, url_resolved, homepage, favicon, tags, \
              country, countrycode, language, codec, bitrate, is_hls, sort_order) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
-                new.rb_uuid, new.name, new.url, new.url_resolved, new.homepage, new.favicon,
-                new.tags, new.country, new.countrycode, new.language, new.codec, new.bitrate,
-                new.is_hls as i64, next_order,
+                new.rb_uuid,
+                new.name,
+                new.url,
+                normalize_url(&new.url),
+                new.url_resolved,
+                new.homepage,
+                new.favicon,
+                new.tags,
+                new.country,
+                new.countrycode,
+                new.language,
+                new.codec,
+                new.bitrate,
+                new.is_hls as i64,
+                next_order,
             ],
         )?;
         let id = self.conn.last_insert_rowid();
@@ -261,18 +315,32 @@ impl StationRepo {
     }
 
     pub fn update(&self, id: i64, new: &NewStation) -> Result<Station, AddError> {
-        if self.url_exists(&new.url, Some(id))? {
+        // 排除自身(LI-003.F3):自身更新不視為重複。
+        if let Some(dup) = self.find_duplicate(new, Some(id))? {
+            tracing::debug!(duplicate_of = %dup, url = %new.url, "station update rejected: duplicate");
             return Err(AddError::DuplicateUrl(new.url.clone()));
         }
         self.conn.execute(
-            "UPDATE stations SET rb_uuid = ?1, name = ?2, url = ?3, url_resolved = ?4, \
-             homepage = ?5, favicon = ?6, tags = ?7, country = ?8, countrycode = ?9, \
-             language = ?10, codec = ?11, bitrate = ?12, is_hls = ?13, updated_at = datetime('now') \
-             WHERE id = ?14",
+            "UPDATE stations SET rb_uuid = ?1, name = ?2, url = ?3, url_normalized = ?4, url_resolved = ?5, \
+             homepage = ?6, favicon = ?7, tags = ?8, country = ?9, countrycode = ?10, \
+             language = ?11, codec = ?12, bitrate = ?13, is_hls = ?14, updated_at = datetime('now') \
+             WHERE id = ?15",
             params![
-                new.rb_uuid, new.name, new.url, new.url_resolved, new.homepage, new.favicon,
-                new.tags, new.country, new.countrycode, new.language, new.codec, new.bitrate,
-                new.is_hls as i64, id,
+                new.rb_uuid,
+                new.name,
+                new.url,
+                normalize_url(&new.url),
+                new.url_resolved,
+                new.homepage,
+                new.favicon,
+                new.tags,
+                new.country,
+                new.countrycode,
+                new.language,
+                new.codec,
+                new.bitrate,
+                new.is_hls as i64,
+                id,
             ],
         )?;
         self.get(id)?.ok_or_else(|| AddError::Db(rusqlite::Error::QueryReturnedNoRows))
@@ -477,5 +545,85 @@ mod tests {
         assert_eq!(s.play_url(), "https://direct.example/x.aac");
         let s2 = repo.add(&new("plain", "https://plain.example/x.mp3")).unwrap();
         assert_eq!(s2.play_url(), "https://plain.example/x.mp3");
+    }
+
+    // spec: LI-003.F3(正規化鍵去重:大小寫/預設埠/尾斜線差異視為重複)
+    #[test]
+    fn add_rejects_normalized_duplicate() {
+        let repo = StationRepo::open_in_memory();
+        repo.add(&new("A", "https://Same.Example/X.MP3")).unwrap();
+        // 大小寫差異
+        assert!(matches!(
+            repo.add(&new("B", "https://same.example/X.MP3")),
+            Err(AddError::DuplicateUrl(_))
+        ));
+        // 預設埠 + 尾斜線差異
+        assert!(matches!(
+            repo.add(&new("C", "https://same.example:443/X.MP3/")),
+            Err(AddError::DuplicateUrl(_))
+        ));
+        // 錯誤訊息帶候選 URL(沿用舊語意);路徑大小寫具意義(不入鍵)
+        let err = repo.add(&new("D", "https://SAME.example:443/X.MP3")).unwrap_err();
+        assert_eq!(err, AddError::DuplicateUrl("https://SAME.example:443/X.MP3".into()));
+    }
+
+    // spec: LI-003.F3(rb_uuid 相同 → 重複,add/update 內部一致檢查)
+    #[test]
+    fn add_rejects_uuid_duplicate() {
+        let repo = StationRepo::open_in_memory();
+        let mut a = new("A", "https://a.example/1");
+        a.rb_uuid = Some("uuid-1".into());
+        repo.add(&a).unwrap();
+        let mut b = new("B", "https://b.example/2");
+        b.rb_uuid = Some("uuid-1".into());
+        assert!(matches!(repo.add(&b), Err(AddError::DuplicateUrl(_))));
+        // 無 uuid 的筆不受影響
+        repo.add(&new("C", "https://c.example/3")).unwrap();
+    }
+
+    // spec: LI-003.F3(update:排除自身、寫入正規化鍵)
+    #[test]
+    fn update_normalized_dedup_with_exclude_self() {
+        let repo = StationRepo::open_in_memory();
+        let a = repo.add(&new("A", "https://a.example/1")).unwrap();
+        let b = repo.add(&new("B", "https://b.example/2")).unwrap();
+        // B 改成 A 的正規化重複 → 拒
+        let dup = new("B2", "https://A.example:443/1/");
+        assert!(matches!(repo.update(b.id, &dup), Err(AddError::DuplicateUrl(_))));
+        // B 改新 URL → 成功,且正規化鍵隨之更新
+        let ok = new("B2", "https://B.Example:443/new/");
+        let s = repo.update(b.id, &ok).unwrap();
+        assert_eq!(s.name, "B2");
+        let norm: String = repo
+            .conn
+            .query_row("SELECT url_normalized FROM stations WHERE id = ?1", params![b.id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(norm, "https://b.example/new");
+        // 自身更新(URL 正規化後相同)不得誤判重複
+        let same = new("B3", "https://b.example:443/new/");
+        assert!(repo.update(b.id, &same).is_ok());
+        let _ = a;
+    }
+
+    // spec: LI-003.F3(url_resolved 碰撞的正規化語意 — 舊 FR-01 行為的延伸回歸)
+    #[test]
+    fn add_rejects_duplicate_via_resolved_normalized() {
+        let repo = StationRepo::open_in_memory();
+        let mut a = new("A", "https://a.example/1");
+        a.url_resolved = Some("https://Resolved.Example/r.mp3".into());
+        repo.add(&a).unwrap();
+        // 候選 url == 既有 url_resolved(正規化)
+        assert!(matches!(
+            repo.add(&new("B", "https://resolved.example:443/r.mp3/")),
+            Err(AddError::DuplicateUrl(_))
+        ));
+        // 候選 url_resolved == 既有 url(正規化)
+        let mut c = new("C", "https://c.example/3");
+        c.url_resolved = Some("https://A.EXAMPLE/1/".into());
+        assert!(matches!(repo.add(&c), Err(AddError::DuplicateUrl(_))));
+        // 候選 url_resolved == 既有 url_resolved(正規化)
+        let mut d = new("D", "https://d.example/4");
+        d.url_resolved = Some("https://resolved.example:443/r.mp3/".into());
+        assert!(matches!(repo.add(&d), Err(AddError::DuplicateUrl(_))));
     }
 }
