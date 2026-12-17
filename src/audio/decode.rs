@@ -19,6 +19,7 @@ use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlyS
 use symphonia::core::meta::MetadataOptions;
 
 use crate::audio::buffer::AudioBuffer;
+use crate::audio::codec_registry::codec_registry;
 use crate::audio::loopcheck::LoopDetector;
 use crate::audio::stream::{Chunk, SessionEnd};
 use crate::audio::stream_err::StreamError;
@@ -263,25 +264,22 @@ pub fn run(
     let ch = acp.channels.as_ref().map(|c| c.count()).unwrap_or(2).max(1);
     tracing::info!(rate, ch, codec = ?acp.codec, "stream format");
 
-    let _ = ctrl_tx.send(Ctrl::Ready { rate, ch });
-
-    // --- wait for the engine to pick a device config ---
-    let dev = match devcfg_rx.recv() {
-        Ok(d) => d,
-        Err(_) => return, // engine gone / session torn down
-    };
-
-    let mut decoder = match symphonia::default::get_codecs().make_audio_decoder(&acp, &AudioDecoderOptions::default())
-    {
+    // AU-009:自建註冊表(HE-AAC→FDK、Opus→libopus;ADR-002)。
+    let mut decoder = match codec_registry().make_audio_decoder(&acp, &AudioDecoderOptions::default()) {
         Ok(d) => d,
         Err(e) => {
-            // Most likely a codec symphonia cannot decode (e.g. Opus, HE-AAC).
+            // 探測成功但無解碼器(如 AC-3):維持 AU-006「不支援格式」提示。
             let _ = ctrl_tx.send(Ctrl::Failed(StreamError::unsupported(format!("no decoder: {e}"))));
             return;
         }
     };
 
-    let mut conv = Converter::new(rate, ch, dev.rate, dev.ch as usize);
+    // HE-AAC(SBR)解碼輸出率 = 2× 探測核心率 — 裝置配置須按實際輸出率挑選,
+    // 故 Ready 延遲到第一個可解碼封包(探測後才送;Connecting 期 stall
+    // watchdog 仍涵蓋「連上但無聲」)。conv 先以探測率建佔位,Ready 時重建。
+    let mut conv = Converter::new(rate, ch, rate, ch);
+    let mut ready = false;
+    let mut silent: u32 = 0;
     let mut decoded: Vec<f32> = Vec::with_capacity(8192);
     let mut converted: Vec<f32> = Vec::with_capacity(8192);
     // v0.1.1:偵測循環宣傳片段(失效來源的 teaser loop)。每個 packet
@@ -299,7 +297,27 @@ pub fn run(
                     Ok(buf) => {
                         let n = buf.samples_interleaved();
                         if n == 0 {
+                            // 設定封包等零輸出:延後 Ready 期間無限等待會掛死
+                            // 串流,超過上限以「不支援格式」收束(F3)。
+                            silent += 1;
+                            if !ready && silent > 32 {
+                                let _ = ctrl_tx.send(Ctrl::Failed(StreamError::unsupported("串流無法解碼")));
+                                return;
+                            }
                             continue;
+                        }
+                        if !ready {
+                            let spec = buf.spec();
+                            let (orate, och) = (spec.rate(), spec.channels().count());
+                            let _ = ctrl_tx.send(Ctrl::Ready { rate: orate, ch: och });
+                            // --- wait for the engine to pick a device config ---
+                            let dev = match devcfg_rx.recv() {
+                                Ok(d) => d,
+                                Err(_) => return, // engine gone / session torn down
+                            };
+                            conv = Converter::new(orate, och, dev.rate, dev.ch as usize);
+                            ready = true;
+                            tracing::debug!(rate = orate, ch = och, probe = rate, "decoder output (SBR-adjusted)");
                         }
                         decoded.clear();
                         decoded.resize(n, 0.0);
@@ -414,5 +432,66 @@ mod tests {
         assert!((read_gain(&gain) - 0.5).abs() < 1e-6);
         let muted = crate::audio::gain_from(50, true);
         assert_eq!(read_gain(&muted), 0.0);
+    }
+
+    // --- run() e2e(fixture 位元組餵入,無網路;AU-009)---
+
+    fn fixture_path(name: &str) -> std::path::PathBuf {
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name)
+    }
+
+    /// 跑完整解碼緒路徑:fixture → chunks → Ready → DeviceCfg(48k/2)→ Ended。
+    /// 回傳 (Ready rate, Ready ch, buffer 取樣數)。
+    fn run_fixture(name: &str) -> (u32, usize, usize) {
+        let bytes = std::fs::read(fixture_path(name)).expect("fixture 檔存在");
+        let (chunk_tx, chunk_rx) = crossbeam_channel::unbounded();
+        let (ctrl_tx, ctrl_rx) = crossbeam_channel::unbounded();
+        let (devcfg_tx, devcfg_rx) = crossbeam_channel::unbounded();
+        let buffer = Arc::new(AudioBuffer::new(48_000 * 2 * 10));
+        for c in bytes.chunks(4096) {
+            chunk_tx.send(Chunk::Audio(c.to_vec())).unwrap();
+        }
+        drop(chunk_tx); // 通道斷開 = EOF
+        let gain = crate::audio::gain_from(100, false);
+        let buf_for_thread = Arc::clone(&buffer);
+        std::thread::spawn(move || run(chunk_rx, ctrl_tx, devcfg_rx, gain, buf_for_thread));
+
+        let ready = match ctrl_rx.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(Ctrl::Ready { rate, ch }) => (rate, ch),
+            other => panic!("expected Ready, got {other:?}"),
+        };
+        let _ = devcfg_tx.send(DeviceCfg { rate: 48_000, ch: 2 });
+        match ctrl_rx.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(Ctrl::Ended(SessionEnd::StreamEnded)) => {}
+            other => panic!("expected Ended(StreamEnded), got {other:?}"),
+        }
+        (ready.0, ready.1, buffer.filled())
+    }
+
+    // spec: AU-009.N3(MP3 回歸:既有路徑經自建 registry 不變)
+    #[test]
+    fn run_mp3_fixture_e2e() {
+        let (rate, _ch, samples) = run_fixture("tone_mp3.mp3");
+        assert!(rate > 0);
+        assert!(samples > 0, "MP3 應產出取樣");
+    }
+
+    // spec: AU-009.N3(AAC-LC ADTS 回歸)
+    #[test]
+    fn run_aac_lc_fixture_e2e() {
+        let (rate, _ch, samples) = run_fixture("tone_aac_lc.aac");
+        assert!(rate > 0);
+        assert!(samples > 0, "AAC-LC 應產出取樣");
+    }
+
+    // spec: AU-009.F1(Opus 經 run() 全路徑:探測→adapter→取樣)
+    #[test]
+    fn run_opus_fixture_e2e() {
+        let (rate, ch, samples) = run_fixture("tone_opus.ogg");
+        assert_eq!(rate, 48_000, "Opus 串流固定 48kHz");
+        assert_eq!(ch, 1, "fixture 為 mono");
+        assert!(samples > 0, "Opus 應產出取樣");
     }
 }

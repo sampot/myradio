@@ -135,3 +135,85 @@ fn aac_lc_fixture_decodes() {
     let (_codec, samples) = decode_fixture("tone_aac_lc.aac");
     assert!(samples > 0, "AAC-LC fixture 應產出取樣");
 }
+
+// --- 真實串流 e2e(需網路;URL 可經環境變數覆寫)---
+
+/// 抓取 URL 前 `cap` 位元組(下載中斷/靜默即回傳已得部分)。
+fn fetch_capped(url: &str, cap: usize) -> Vec<u8> {
+    use std::io::Read;
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("MyRadio/dev-test")
+        .build()
+        .expect("http client");
+    let mut resp = client.get(url).send().expect("串流可連線");
+    let mut buf = Vec::with_capacity(cap.min(1 << 20));
+    let body = resp.by_ref();
+    while buf.len() < cap {
+        let mut tmp = vec![0u8; 64 * 1024];
+        match body.read(&mut tmp) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                tmp.truncate(n);
+                buf.extend_from_slice(&tmp);
+            }
+        }
+    }
+    buf
+}
+
+/// 位元組餵入解碼緒(與 decode.rs 內 run_fixture 同構):Ready → DeviceCfg → Ended。
+fn run_bytes(bytes: Vec<u8>) -> (u32, usize, usize) {
+    use myradio::audio::buffer::AudioBuffer;
+    use myradio::audio::decode::{run, Ctrl, DeviceCfg};
+    use myradio::audio::stream::Chunk;
+    use std::sync::Arc;
+
+    let (chunk_tx, chunk_rx) = crossbeam_channel::unbounded();
+    let (ctrl_tx, ctrl_rx) = crossbeam_channel::unbounded();
+    let (devcfg_tx, devcfg_rx) = crossbeam_channel::unbounded();
+    let buffer = Arc::new(AudioBuffer::new(48_000 * 2 * 20));
+    for c in bytes.chunks(16 * 1024) {
+        chunk_tx.send(Chunk::Audio(c.to_vec())).unwrap();
+    }
+    drop(chunk_tx);
+    let buf2 = Arc::clone(&buffer);
+    std::thread::spawn(move || run(chunk_rx, ctrl_tx, devcfg_rx, myradio::audio::gain_from(100, false), buf2));
+
+    let ready = match ctrl_rx.recv_timeout(std::time::Duration::from_secs(20)) {
+        Ok(Ctrl::Ready { rate, ch }) => (rate, ch),
+        other => panic!("expected Ready, got {other:?}"),
+    };
+    let _ = devcfg_tx.send(DeviceCfg { rate: 48_000, ch: 2 });
+    match ctrl_rx.recv_timeout(std::time::Duration::from_secs(20)) {
+        Ok(Ctrl::Ended(_)) | Err(_) => {}
+        other => panic!("expected Ended, got {other:?}"),
+    }
+    (ready.0, ready.1, buffer.filled())
+}
+
+// spec: AU-009.F2(HE-AAC 真實串流;URL 可能失效 — 重取法:RB API
+// codec=AAC+、hidebroken=true;2026-12-17 實測見 ADR-002 spike 記錄)
+#[test]
+#[ignore = "需要網路:真實 HE-AAC(AAC+)radio 串流"]
+fn he_aac_real_stream_e2e() {
+    let url = std::env::var("MYRADIO_HE_AAC_URL")
+        .unwrap_or_else(|_| "http://25453.live.streamtheworld.com/SUPER_FMAAC_SC".into());
+    let bytes = fetch_capped(&url, 2_000_000);
+    assert!(bytes.len() > 10_000, "串流資料過少:{}", bytes.len());
+    let (rate, _ch, samples) = run_bytes(bytes);
+    assert!(rate > 0);
+    assert!(samples > 0, "HE-AAC 串流應產出取樣(SBR 輸出率={rate}Hz)");
+}
+
+// spec: AU-009.F1(Opus 真實串流;walmradio 為 M0 測試電台家族)
+#[test]
+#[ignore = "需要網路:真實 Opus radio 串流"]
+fn opus_real_stream_e2e() {
+    let url = std::env::var("MYRADIO_OPUS_URL")
+        .unwrap_or_else(|_| "https://icecast.walmradio.com:8443/classic_opus".into());
+    let bytes = fetch_capped(&url, 2_000_000);
+    assert!(bytes.len() > 10_000, "串流資料過少:{}", bytes.len());
+    let (rate, _ch, samples) = run_bytes(bytes);
+    assert_eq!(rate, 48_000);
+    assert!(samples > 0, "Opus 串流應產出取樣");
+}
