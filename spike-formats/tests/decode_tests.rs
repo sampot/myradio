@@ -1,7 +1,7 @@
 //! spike-formats 解碼驗證 — AU-009 前期數據(供 ADR-002)。
 //!
-//! fixtures:ffmpeg 合成音正弦波(無版权);HE-AAC/AAC+ 本機 ffmpeg 無
-//! libfdk_aac 编码器,改以真實串流 e2e(ignored)+ 手動驗收覆蓋。
+//! fixtures:ffmpeg 合成音正弦波(無版權);HE-AAC/AAC+ 本機 ffmpeg 無
+//! libfdk_aac 編碼器,改以真實串流 e2e(ignored)+ 手動驗收覆蓋。
 
 use std::path::{Path, PathBuf};
 

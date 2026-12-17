@@ -24,7 +24,7 @@ fn build_registry() -> CodecRegistry {
     // 原生 MP3/FLAC/Vorbis/WAV/PCM…(含原生 AAC,留 Standard 備援)。
     symphonia::default::register_enabled_codecs(&mut registry);
 
-    // FDK 接管所有 AAC profile — HE-AAC/AAC+ 的唯一純 Rust 可链接途徑
+    // FDK 接管所有 AAC profile — HE-AAC/AAC+ 的唯一純 Rust 可鏈接途徑
     // (symphonia 原生 AAC 僅 LC;見 AU-009)。
     registry.register_audio_decoder_at_tier::<symphonia_adapter_fdk_aac::AacDecoder>(Tier::Preferred);
 

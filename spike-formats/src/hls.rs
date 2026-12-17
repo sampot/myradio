@@ -11,7 +11,7 @@ use std::time::Duration;
 pub struct Variant {
     pub bandwidth: u64,
     pub url: String,
-    /// CODECS 属性原文(如 "mp4a.40.2"),供判讀。
+    /// CODECS 屬性原文(如 "mp4a.40.2"),供判讀。
     pub codecs: Option<String>,
 }
 

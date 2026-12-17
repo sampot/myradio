@@ -131,7 +131,7 @@ fn playlist_kind_detection() {
 
 // spec: AU-008.F4(fMP4/CMAF 路徑驗證:init section + media section 串接
 // 餵 symphonia isomp4 — 結果決定 F4 本版是否含;fixture 為 ffmpeg
-// empty_moov+frag_keyframe 分段 MP4,切於第一個 moof 边界)
+// empty_moov+frag_keyframe 分段 MP4,切於第一個 moof 邊界)
 #[test]
 fn fmp4_init_plus_media_decode() {
     let init = std::fs::read(fixture("tone_fmp4_init.mp4")).expect("init fixture");
@@ -147,7 +147,7 @@ fn fmp4_init_plus_media_decode() {
         Err(e) => {
             // 不可行也是有效結論(F4 延後 backlog)— 記錄明確錯誤形態。
             eprintln!("fMP4 不可解(isomp4 不吃 fragmentation):{e}");
-            assert!(e.to_string().contains("moov") || e.to_string().contains("probe") || e.to_string().contains("fragment") || e.to_string().contains("Unsupported"), "未預期錯誤形态:{e}");
+            assert!(e.to_string().contains("moov") || e.to_string().contains("probe") || e.to_string().contains("fragment") || e.to_string().contains("Unsupported"), "未預期錯誤形態:{e}");
         }
     }
 }

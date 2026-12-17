@@ -66,7 +66,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// HLS 流程:清單解析 → 區段下載 → TS 解多工(或 fMP4 探测)→ ES 串接解碼。
+/// HLS 流程:清單解析 → 區段下載 → TS 解多工(或 fMP4 探測)→ ES 串接解碼。
 fn hls_flow(
     url: &str,
     wav: Option<&Path>,
@@ -122,7 +122,7 @@ fn hls_flow(
     if pl.has_map {
         // fMP4 路徑(AU-008.F4 驗證):EXT-X-MAP init section + media sections 串接,
         // 整包丟給 symphonia isomp4;不可行即記錄,F4 範圍據此定案。
-        let map_uri = pl.map_uri.clone().ok_or("EXT-X-MAP 缺 URI 属性")?;
+        let map_uri = pl.map_uri.clone().ok_or("EXT-X-MAP 缺 URI 屬性")?;
         let init = hls::fetch_bytes(&map_uri)?;
         eprintln!("fMP4 init section:{map_uri}({} bytes)", init.len());
         payload.extend_from_slice(&init);
@@ -140,7 +140,7 @@ fn hls_flow(
             let bytes = hls::fetch_bytes(&seg.url)?;
             eprintln!("段 {}/{}:{} bytes — {}", i + 1, picked.len(), bytes.len(), seg.url);
             let audio = spike_formats::ts::demux_audio(&bytes)
-                .map_err(|e| format!("段 {} TS 解多工失败:{e}", i + 1))?;
+                .map_err(|e| format!("段 {} TS 解多工失敗:{e}", i + 1))?;
             eprintln!(
                 "  TS:pid={} stream_type=0x{:02X} packets={} → ES {} bytes",
                 audio.pid,

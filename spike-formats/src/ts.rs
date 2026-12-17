@@ -125,7 +125,7 @@ fn strip_pes_header(pes: &[u8], es: &mut Vec<u8>) {
         // 無完整標頭(理論上不該發生):保守起見保留 start code 之後內容。
         es.extend_from_slice(&pes[3..]);
     } else {
-        // 非 PES 格式:原樣保留(防御性;正常電台不會走到)。
+        // 非 PES 格式:原樣保留(防禦性;正常電台不會走到)。
         es.extend_from_slice(pes);
     }
 }
