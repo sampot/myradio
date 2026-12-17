@@ -30,11 +30,16 @@ sources: [SPEC.md v0.2 NFR-02(legacy), ADR-001]
 
 - [x] N2:架構測試(音訊執行緒獨立、僅經 channel 通訊)+ 手動(串流中斷 UI 不凍結)
 - [x] N3:程式碼路徑(串流/同步 client 均設 connect/read timeout)
-- [ ] N1:24 小時連續播放 — 待長期測試(另見 DoD 之 1 小時門檻,已達)
+- [x] N1(1 小時門檻,DoD):**2026-12-17 實測通過** — BBC Radio 4
+      (HLS HE-AAC)完整管線 60 分鐘(`examples/soak`):零取樣丟棄、
+      水位穩定 75%、RSS 43.6→47.6 MB(暖機後平台 ~46.8 MB)、無斷線
+      重連、無崩潰;CPU 1.0–1.4%/核心
+- [ ] N1(24 小時 SHOULD):留持續使用觀察;工具保留(`examples/soak`)
 
 ## Status & gaps
 
-- `impl: partial`:N1(24h)未做正式長期測試。
+- v0.3.0(2026-12-17):1 小時 soak 通過(見 Acceptance);24h 為
+  SHOULD 級,以日常使用替代觀察,發現異狀可用 soak 工具重現。
 
 ## Open questions
 
