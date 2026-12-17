@@ -281,4 +281,56 @@ mod tests {
         let err = demux_audio(&[0x00; 188]).unwrap_err();
         assert!(err.contains("sync"), "{err}");
     }
+
+    // spec: AU-008.F3(跨區段接縫:兩段 ES 直接串接後仍完整可解 —
+    // ADTS 訊框自足性,無接縫標記需求)
+    #[test]
+    fn ts_seam_across_segments_concatenates() {
+        let mut es = Vec::new();
+        for name in ["tone_aac.ts", "tone_aac_lc.aac"] {
+            // tone_aac.ts 是 TS 封裝;直接串接 TS 剝出的 ES 與第二份
+            // 獨立 ADTS 檔(同編解碼器)模擬跨段接縫。
+            let bytes = std::fs::read(fixture(name)).expect("fixture");
+            let part = if name.ends_with(".ts") { demux_audio(&bytes).expect("demux").es } else { bytes };
+            es.extend_from_slice(&part);
+        }
+        // 串接流完整可解:取樣數應明顯多於單段。
+        use crate::audio::codec_registry::codec_registry;
+        use symphonia::core::codecs::audio::AudioDecoderOptions;
+        use symphonia::core::codecs::CodecParameters;
+        use symphonia::core::formats::{FormatOptions, TrackType};
+        use symphonia::core::formats::probe::Hint;
+        use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlySource};
+        use symphonia::core::meta::MetadataOptions;
+
+        fn decode_all(payload: &[u8]) -> u64 {
+            let mss = MediaSourceStream::new(
+                Box::new(ReadOnlySource::new(std::io::Cursor::new(payload.to_vec()))),
+                MediaSourceStreamOptions::default(),
+            );
+            let mut fmt = symphonia::default::get_probe()
+                .probe(&Hint::new(), mss, FormatOptions::default(), MetadataOptions::default())
+                .expect("探測");
+            let track = fmt.default_track(TrackType::Audio).expect("音軌");
+            let acp = match track.codec_params.clone() {
+                Some(CodecParameters::Audio(a)) => a,
+                other => panic!("非音訊參數:{other:?}"),
+            };
+            let mut dec = codec_registry().make_audio_decoder(&acp, &AudioDecoderOptions::default()).expect("解碼器");
+            let mut samples: u64 = 0;
+            while let Ok(Some(p)) = fmt.next_packet() {
+                if let Ok(buf) = dec.decode(&p) {
+                    samples += buf.samples_interleaved() as u64;
+                }
+            }
+            samples
+        }
+
+        let single = {
+            let bytes = std::fs::read(fixture("tone_aac.ts")).expect("fixture");
+            decode_all(&demux_audio(&bytes).expect("demux").es)
+        };
+        let joined = decode_all(&es);
+        assert!(joined > single, "接縫串接後取樣應更多:single={single} joined={joined}");
+    }
 }

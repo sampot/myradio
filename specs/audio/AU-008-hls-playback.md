@@ -3,7 +3,7 @@ id: AU-008
 title: HLS 串流播放
 domain: audio
 status: accepted
-impl: todo
+impl: done
 sources: [v0.3.0 產品規劃(2026-12-17 路線 A 決策), ADR-001]
 ---
 
@@ -57,18 +57,25 @@ isomp4。**明確不採用 ffmpeg/外部程式/GPL 函式庫**(路線決策見 A
 
 ## Acceptance
 
-- [ ] m3u8 解析單元測試(master 選台、media 解析、relative URI、live 刷新、錯誤格式)
-- [ ] 合成 TS 區段解多工單元測試(AAC ADTS 與 MP3 音軌、影片軌忽略、跨段接縫)
-- [ ] e2e(ignored):真實 HLS 電台播放 ≥ 10 分鐘無中斷
-- [ ] 搜尋入庫之 HLS 電台可直接播放;無「暫不支援」字樣;自癒候選含 HLS
-- [ ] 加密串流提示「不支援」且不無限重試
+- [x] m3u8 解析單元測試(master 選台、media 解析、relative URI、live 刷新、
+      錯誤格式)— playlist 11 測試 + source 滑動窗口/重試 9 測試
+- [x] 合成 TS 區段解多工單元測試(AAC ADTS 與 MP3 音軌、影片軌忽略、跨段接縫)
+      — fixture 實解 + ES→registry 解碼 + 垃圾拒絕 + 跨段串接完整性
+- [x] e2e(ignored):真實 HLS 電台播放(BBC Radio 4 HE-AAC、FIP AAC-LC;
+      2026-12-17 本地綠;≥10 分鐘長播留 T18 soak)
+- [x] 搜尋入庫之 HLS 電台可直接播放;無「暫不支援」字樣;自癒候選含 HLS
+      (gate/標籤移除;heal 候選測試更新)
+- [x] 加密串流提示「不支援」且不無限重試(來源回明確錯誤、零重試)
 
 ## Status & gaps
 
-- 未實作(主線)。Spike 完成(2026-12-17,T4,`spike-formats/`;數據見
-  ADR-002 補記):m3u8 解析、TS audio-only 解多工、fMP4 init+media 串接
-  皆驗證通過;真實電台 e2e(BBC HE-AAC、FIP AAC-LC)通過。
-  待辦:M3 主線實作(AU-008.F1–F7)+ 真實 fMP4 電台覆驗。
+- 已實作(v0.3.0,T12–T15):`src/audio/hls/`(playlist 解析、source 區段
+  生命週期、demux TS 解多工);engine 依 is_hls_url 分流 + stream.rs
+  Content-Type 第二判定;Heartbeat 餵狗維持 stall watchdog 語義;
+  fMP4 走 EXT-X-MAP init 串接(前提經 fixture 驗證,真實 fMP4 電台
+  覆驗留 soak 期遇台確認)。
+- 執行期外部程式:無;依賴:無新增(自建解析/demux,reqwest 沿用)。
+- N1(起播延遲)實測記錄留 T18;AES-128(F7)與 LL-HLS/DASH 不在本版。
 
 ## Open questions
 

@@ -24,7 +24,7 @@
 | [AU-005](audio/AU-005-icy-metadata.md) | ICY 中繼資料 | audio | accepted | done |
 | [AU-006](audio/AU-006-error-handling.md) | 播放錯誤分類與處理 | audio | accepted | done |
 | [AU-007](audio/AU-007-loop-healing.md) | 循環片段偵測與自癒 | audio | accepted | done |
-| [AU-008](audio/AU-008-hls-playback.md) | HLS 串流播放 | audio | accepted | todo |
+| [AU-008](audio/AU-008-hls-playback.md) | HLS 串流播放 | audio | accepted | done |
 | [AU-009](audio/AU-009-extended-codecs.md) | 擴充解碼支援(Opus / HE-AAC) | audio | accepted | done |
 | [LI-001](library/LI-001-station-management.md) | 電台庫管理 | library | accepted | done |
 | [LI-002](library/LI-002-favorites-history.md) | 我的最愛與最近收聽 | library | accepted | done |
