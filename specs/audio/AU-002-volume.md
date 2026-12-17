@@ -34,7 +34,8 @@ sources: [SPEC.md v0.2 FR-03(legacy), ADR-001]
 - [x] 重啟後保留(單元測試 `config`/`engine` + 手動)
 - [x] 輸出端增益單元測試 `au_002_n1_output_gain_applied_per_callback`:預填
       緩衝 → 靜音/降音量 → 下個輸出區塊即反映(與緩衝水位無關)
-- [ ] 手動:播放中拖曳音量滑桿/點靜音立即 audible(含高緩衝水位的 HLS 電台)
+- [x] 手動:播放中拖曳音量滑桿/點靜音立即 audible(2026-12-17 使用者
+      實機驗收通過;輸出端增益與串流類型無關,ICY/HLS 同一 callback 路徑)
 
 ## Status & gaps
 
@@ -45,8 +46,7 @@ sources: [SPEC.md v0.2 FR-03(legacy), ADR-001]
   (cpal callback)——緩衝區存原始取樣,每個輸出區塊讀取最新增益,
   ≤100 ms 內生效。F1 的「解碼後 PCM」修訂為「輸出端 PCM」;N1 釐清為
   與緩衝水位無關、可量測(≤100 ms)。計畫:`plans/output-gain.md`。
-- 待手動驗收:播放中拖曳音量/點靜音立即 audible(單元測試已覆蓋輸出端
-  即時性;實機音訊確認待使用者驗收)。
+- 2026-12-17 使用者實機驗收通過(調整立即生效)。
 
 ## Open questions
 
