@@ -202,6 +202,9 @@ pub struct MyRadioApp {
     pub hotkey_msg: Option<String>,
     /// 開機啟動的狀態/錯誤訊息(SY-011.F3;設定頁顯示)。
     pub autostart_msg: Option<String>,
+    /// 探測結果的 codec 顯示名(AU-009.F4;NowPlaying 顯示優先於函式庫
+    /// metadata;停止/換台時清空)。
+    codec_now: Option<String>,
     window_visible: bool,
     /// Set when the user explicitly quits (bypasses close→tray).
     quitting: bool,
@@ -347,6 +350,7 @@ impl MyRadioApp {
             hotkey_capture: None,
             hotkey_msg: None,
             autostart_msg,
+            codec_now: None,
             window_visible: true,
             quitting: false,
         };
@@ -1037,6 +1041,7 @@ impl MyRadioApp {
                 Event::NowPlaying(opt) => {
                     self.now_playing = opt;
                     self.metadata = None;
+                    self.codec_now = None; // 換台/停止:探測結果隨 session 失效
                 }
                 Event::PlaybackStarted { station_id, station_name } => {
                     self.close_history();
@@ -1051,6 +1056,11 @@ impl MyRadioApp {
                     }
                 }
                 Event::StreamSuspectLoop { station_id } => self.handle_suspect_loop(station_id),
+                Event::Codec { station_id, codec } => {
+                    if self.now_playing.as_ref().map(|s| s.id) == Some(station_id) {
+                        self.codec_now = Some(codec);
+                    }
+                }
             }
         }
     }
@@ -1314,13 +1324,17 @@ impl MyRadioApp {
         if let Some(track) = &self.metadata {
             return format!("{} — {}", s.name, track);
         }
-        // No track yet: enrich with library codec/bitrate when known.
+        // No track yet: enrich with codec/bitrate. Probe result (AU-009.F4)
+        // wins over library metadata — it reflects the actual stream.
         match self.stations.iter().find(|x| x.id == s.id) {
-            Some(lib) => match (&lib.codec, lib.bitrate) {
-                (Some(c), Some(b)) => format!("{} [{c}·{b}k]", s.name),
-                (Some(c), None) => format!("{} [{c}]", s.name),
-                _ => s.name.clone(),
-            },
+            Some(lib) => {
+                let codec = self.codec_now.as_deref().or(lib.codec.as_deref());
+                match (codec, lib.bitrate) {
+                    (Some(c), Some(b)) => format!("{} [{c}·{b}k]", s.name),
+                    (Some(c), None) => format!("{} [{c}]", s.name),
+                    _ => s.name.clone(),
+                }
+            }
             None => s.name.clone(),
         }
     }

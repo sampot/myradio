@@ -254,10 +254,13 @@ impl EngineState {
         // Drain ctrl events.
         while let Ok(ctrl) = sess.ctrl_rx.try_recv() {
             match ctrl {
-                Ctrl::Ready { rate, ch } => {
+                Ctrl::Ready { rate, ch, codec } => {
                     if let Err(e) = self.on_ready(&mut sess, rate, ch) {
                         terminal = Some(Terminal::ErrorState { message: format!("音訊裝置錯誤:{e}"), retryable: true });
                         break;
+                    }
+                    if !codec.is_empty() {
+                        self.emit(Event::Codec { station_id: sess.station.id, codec: codec.to_string() });
                     }
                 }
                 Ctrl::Failed(e) => {

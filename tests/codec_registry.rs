@@ -180,7 +180,7 @@ fn run_bytes(bytes: Vec<u8>) -> (u32, usize, usize) {
     std::thread::spawn(move || run(chunk_rx, ctrl_tx, devcfg_rx, myradio::audio::gain_from(100, false), buf2));
 
     let ready = match ctrl_rx.recv_timeout(std::time::Duration::from_secs(20)) {
-        Ok(Ctrl::Ready { rate, ch }) => (rate, ch),
+        Ok(Ctrl::Ready { rate, ch, .. }) => (rate, ch),
         other => panic!("expected Ready, got {other:?}"),
     };
     let _ = devcfg_tx.send(DeviceCfg { rate: 48_000, ch: 2 });
