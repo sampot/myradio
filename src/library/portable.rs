@@ -227,7 +227,7 @@ fn new_station_from(st: &ExportStation, existing: Option<&Station>) -> NewStatio
 /// 摘要 → UI 顯示文字(LI-003.F2/F4)。
 ///
 /// 主行「匯入完成:新增 N 筆、跳過重複 M 筆/覆蓋 O 筆、驗證失敗 K 筆」;
-/// 失敗與疑似重複明細各最多列 3 筆,其余以「另有 N 筆」帶過。
+/// 失敗與疑似重複明細各最多列 3 筆,其餘以「另有 N 筆」帶過。
 pub fn format_import_summary(s: &ImportSummary) -> String {
     let mut parts = vec![format!("新增 {} 筆", s.added)];
     if s.skipped > 0 {

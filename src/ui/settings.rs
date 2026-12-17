@@ -116,6 +116,34 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
             );
             ui.add_space(8.0);
 
+            // --- 電台清單 (LI-003) ---
+            ui.strong("電台清單");
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                if ui.button("匯出清單…").clicked() {
+                    app.export_stations();
+                }
+                if ui.button("匯入清單…").clicked() {
+                    app.import_stations();
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("衝突時:");
+                use crate::library::portable::ImportStrategy;
+                let skip = app.import_strategy == ImportStrategy::SkipDuplicates;
+                if ui.radio(skip, "跳過重複").clicked() && !skip {
+                    app.set_import_strategy(ImportStrategy::SkipDuplicates);
+                }
+                if ui.radio(!skip, "覆蓋既有").clicked() && skip {
+                    app.set_import_strategy(ImportStrategy::Overwrite);
+                }
+            });
+            if let Some(msg) = app.portable_msg.clone() {
+                ui.add_space(4.0);
+                ui.label(RichText::new(msg).small());
+            }
+            ui.add_space(8.0);
+
             // --- 關於 ---
             ui.strong("關於");
             ui.add_space(2.0);

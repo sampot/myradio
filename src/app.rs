@@ -12,7 +12,7 @@ use crate::audio::{AudioEngine, Command, Event, PlayerState, StationRef};
 use crate::config::Config;
 use crate::controls::AppControls;
 use crate::hotkeys::HotkeyManager;
-use crate::library::{NewStation, Station, StationRepo};
+use crate::library::{portable, NewStation, Station, StationRepo};
 use crate::search::{localdb, seed, sync as rbsync, SearchStation, SearchParams, client as rb};
 use crate::tray::{TrayAction, TrayController};
 
@@ -172,6 +172,12 @@ pub struct MyRadioApp {
     // --- settings dialog (FR-12 / T3.1) ---
     pub settings: SettingsState,
 
+    // --- 清單匯出/匯入(LI-003)---
+    /// 匯入衝突策略(UI 選擇;預設跳過重複)。
+    pub import_strategy: portable::ImportStrategy,
+    /// 最近一次匯出/匯入的結果訊息(設定頁顯示)。
+    pub portable_msg: Option<String>,
+
     // --- marquee (T2.6) ---
     marquee_offset: f32,
     marquee_text: String,
@@ -267,6 +273,8 @@ impl MyRadioApp {
             heal_rx,
             heal_tried: std::collections::HashSet::new(),
             settings: SettingsState::default(),
+            import_strategy: portable::ImportStrategy::default(),
+            portable_msg: None,
             open_history: None,
             volume,
             muted,
@@ -407,6 +415,70 @@ impl MyRadioApp {
         if v && self.rb_needs_sync() {
             self.start_rb_sync();
         }
+    }
+
+    /// 匯出清單(LI-003.F1):保存對話框 → 全部電台寫入 JSON。
+    pub fn export_stations(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name("myradio-stations.json")
+            .add_filter("JSON", &["json"])
+            .save_file()
+        else {
+            return; // 使用者取消
+        };
+        let result: Result<(), Box<dyn std::error::Error>> = (|| {
+            let json = portable::export_to_string(&self.repo)?;
+            std::fs::write(&path, json)?;
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {
+                tracing::info!(path = %path.display(), "station list exported");
+                self.portable_msg = Some(format!("已匯出至 {}", path.display()));
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "station list export failed");
+                self.portable_msg = Some(format!("匯出失敗:{e}"));
+            }
+        }
+    }
+
+    /// 匯入清單(LI-003.F2):開啟對話框 → 依策略匯入 → 摘要顯示。
+    pub fn import_stations(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() else {
+            return; // 使用者取消
+        };
+        let json = match std::fs::read_to_string(&path) {
+            Ok(j) => j,
+            Err(e) => {
+                tracing::error!(error = %e, "station list read failed");
+                self.portable_msg = Some(format!("讀檔失敗:{e}"));
+                return;
+            }
+        };
+        match portable::import_from_string(&self.repo, &json, self.import_strategy) {
+            Ok(summary) => {
+                tracing::info!(
+                    added = summary.added,
+                    skipped = summary.skipped,
+                    overwritten = summary.overwritten,
+                    failed = summary.failed.len(),
+                    near_dups = summary.near_dups.len(),
+                    "station list imported"
+                );
+                self.portable_msg = Some(portable::format_import_summary(&summary));
+                self.reload_stations();
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "station list import failed");
+                self.portable_msg = Some(format!("匯入失敗:{e}"));
+            }
+        }
+    }
+
+    /// 匯入衝突策略切換(LI-003.F2)。
+    pub fn set_import_strategy(&mut self, s: portable::ImportStrategy) {
+        self.import_strategy = s;
     }
 
     /// Persist immediately (settings edits should not depend on a clean quit).
