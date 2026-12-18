@@ -112,6 +112,45 @@ pub enum Tab {
     Recent,
 }
 
+/// 面板模式(UI-009.F1):完整 UI ↔ 小型播放器面板,互斥切換。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PanelMode {
+    #[default]
+    Full,
+    Mini,
+}
+
+impl PanelMode {
+    /// 解析 config 字串(UI-009.F4;未知值回落完整 UI)。
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "mini" => PanelMode::Mini,
+            _ => PanelMode::Full,
+        }
+    }
+
+    /// Config 字串(與 `Config::panel_mode` 互通)。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PanelMode::Full => "full",
+            PanelMode::Mini => "mini",
+        }
+    }
+
+    /// 切換模式。
+    pub fn toggle(self) -> Self {
+        match self {
+            PanelMode::Full => PanelMode::Mini,
+            PanelMode::Mini => PanelMode::Full,
+        }
+    }
+}
+
+/// 小型面板視窗尺寸(UI-009.F1;固定、不可縮放)。
+pub const MINI_SIZE: [f32; 2] = [360.0, 170.0];
+/// 完整 UI 最小視窗尺寸(UI-001.F1;SPEC §6.1)。
+pub const FULL_MIN_SIZE: [f32; 2] = [720.0, 480.0];
+
 /// Add/edit station dialog state (T1.18).
 #[derive(Debug, Default)]
 pub struct EditorState {
@@ -138,6 +177,8 @@ pub struct MyRadioApp {
     pub stations: Vec<Station>,
     pub selected: Option<i64>,
     pub tab: Tab,
+    /// 面板模式(UI-009;完整 UI ↔ 小型播放器面板)。
+    pub panel_mode: PanelMode,
     pub editor: EditorState,
     /// Station id whose context menu is open (right-click).
     pub context_menu: Option<i64>,
@@ -313,6 +354,7 @@ impl MyRadioApp {
             let (_tx, rx) = unbounded::<SyncOutcome>();
             rx
         };
+        let panel_mode = PanelMode::parse(&cfg.panel_mode);
         let mut app = Self {
             repo,
             repo_warning,
@@ -324,6 +366,7 @@ impl MyRadioApp {
             stations,
             selected: None,
             tab: Tab::All,
+            panel_mode,
             editor: EditorState::default(),
             context_menu: None,
             search: SearchState::default(),
@@ -455,6 +498,52 @@ impl MyRadioApp {
         self.cfg.muted = m;
         self.controls.muted.store(m, std::sync::atomic::Ordering::Relaxed);
         self.engine.send(Command::SetMuted(m));
+    }
+
+    /// 面板模式切換(UI-009.F1/F4):發送 viewport 指令(縮放/鎖定尺寸)
+    /// 並持久化。切回完整 UI 時恢復進入小型面板前記錄的幾何;小型尺寸
+    /// 不寫入持久化視窗幾何(`track_window` 僅在完整 UI 模式記錄)。
+    pub fn set_panel_mode(&mut self, mode: PanelMode) {
+        if self.panel_mode == mode {
+            return;
+        }
+        self.panel_mode = mode;
+        self.cfg.panel_mode = mode.as_str().into();
+        self.save_cfg();
+        let ctx = self.ctx.clone();
+        match mode {
+            PanelMode::Mini => {
+                let mini = egui::vec2(MINI_SIZE[0], MINI_SIZE[1]);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::MaxInnerSize(mini));
+                ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(mini));
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(mini));
+            }
+            PanelMode::Full => {
+                // 恢復幾何:優先用完整 UI 模式記錄的值,尚無記錄(啟動後
+                // 未經完整 UI)則回落 config 記錄的視窗大小。
+                let size = self
+                    .last_rect
+                    .map(|r| r.size())
+                    .unwrap_or_else(|| {
+                        egui::vec2(self.cfg.window.width as f32, self.cfg.window.height as f32)
+                    })
+                    .max(egui::vec2(FULL_MIN_SIZE[0], FULL_MIN_SIZE[1]));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(true));
+                // 先解除小型鎖定,再設定最小尺寸與恢復幾何。
+                ctx.send_viewport_cmd(egui::ViewportCommand::MaxInnerSize(egui::vec2(16384.0, 16384.0)));
+                ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(
+                    FULL_MIN_SIZE[0],
+                    FULL_MIN_SIZE[1],
+                )));
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                if self.last_maximized {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+                }
+            }
+        }
+        ctx.request_repaint();
     }
 
     // --- settings (FR-12 / T3.1: 立即生效並持久化) ---
@@ -1269,11 +1358,15 @@ impl MyRadioApp {
     fn track_window(&mut self, ctx: &egui::Context) {
         ctx.input(|i| {
             let vi = i.viewport();
-            if let Some(rect) = vi.inner_rect {
-                self.last_rect = Some(rect);
-            }
-            if let Some(max) = vi.maximized {
-                self.last_maximized = max;
+            // 僅完整 UI 模式記錄幾何(UI-009.F1:小型尺寸不得污染持久化
+            // 的視窗幾何)。
+            if self.panel_mode == PanelMode::Full {
+                if let Some(rect) = vi.inner_rect {
+                    self.last_rect = Some(rect);
+                }
+                if let Some(max) = vi.maximized {
+                    self.last_maximized = max;
+                }
             }
             if let Some(vis) = vi.visible() {
                 self.window_visible = vis;
@@ -1387,6 +1480,16 @@ impl App for MyRadioApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
+        // 小型面板模式(UI-009):只繪製小型播放器面板。
+        if self.panel_mode == PanelMode::Mini {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| {
+                    crate::ui::mini_player::draw(self, ui);
+                });
+            return;
+        }
+
         if let Some(w) = self.repo_warning.clone() {
             use egui::{Color32, RichText};
             egui::Panel::top("warning").show(ui, |ui| {
@@ -1424,6 +1527,11 @@ impl App for MyRadioApp {
                         if ui.selectable_label(self.tab == tab, label).clicked() {
                             self.tab = tab;
                         }
+                    }
+                    ui.separator();
+                    // 小型面板切換(UI-009.F2)。
+                    if ui.selectable_label(self.panel_mode == PanelMode::Mini, "小型面板").clicked() {
+                        self.set_panel_mode(self.panel_mode.toggle());
                     }
                 });
                 ui.menu_button("說明(|H)", |ui| {
@@ -1530,6 +1638,32 @@ mod tests {
             "hls": hls,
         }))
         .unwrap()
+    }
+
+    // spec: UI-009.F1(模式切換:PanelMode parse/toggle/as_str 與 config 字串互通)
+    #[test]
+    fn ui_009_f1_panel_mode_parse_toggle_as_str() {
+        assert_eq!(PanelMode::default(), PanelMode::Full);
+        assert_eq!(PanelMode::parse("mini"), PanelMode::Mini);
+        assert_eq!(PanelMode::parse("full"), PanelMode::Full);
+        assert_eq!(PanelMode::parse("bogus"), PanelMode::Full, "未知值回落完整 UI");
+        assert_eq!(PanelMode::Full.as_str(), "full");
+        assert_eq!(PanelMode::Mini.as_str(), "mini");
+        assert_eq!(PanelMode::Full.toggle(), PanelMode::Mini);
+        assert_eq!(PanelMode::Mini.toggle(), PanelMode::Full);
+        // 與 config 字串互通(UI-009.F4)
+        let cfg = Config {
+            panel_mode: PanelMode::Mini.as_str().into(),
+            ..Default::default()
+        };
+        assert_eq!(PanelMode::parse(&cfg.panel_mode), PanelMode::Mini);
+    }
+
+    // spec: UI-009.F1(小型面板固定小尺寸:明顯小於完整 UI 最小尺寸 720×480)
+    #[test]
+    fn ui_009_f1_mini_size_is_fixed_small() {
+        const { assert!(MINI_SIZE[0] < FULL_MIN_SIZE[0] && MINI_SIZE[1] < FULL_MIN_SIZE[1]) };
+        const { assert!(MINI_SIZE[0] >= 320.0, "足以容納 transport + 音量列") };
     }
 
     #[test]

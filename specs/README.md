@@ -39,6 +39,7 @@
 | [UI-006](ui/UI-006-visual-design-language.md) | 視覺設計語言 | ui | accepted | done |
 | [UI-007](ui/UI-007-station-covers.md) | 電台封面 | ui | accepted | done |
 | [UI-008](ui/UI-008-friendly-wording.md) | 用戶友善文字(不顯示技術名詞) | ui | accepted | done |
+| [UI-009](ui/UI-009-compact-player-panel.md) | 小型播放器面板 | ui | accepted | done(待手動驗收) |
 | [SY-001](system/SY-001-tray.md) | 系統匣 | system | accepted | done |
 | [SY-002](system/SY-002-hotkeys.md) | 全域快捷鍵 | system | accepted | done |
 | [SY-003](system/SY-003-persistence.md) | 資料持久化 | system | accepted | done |

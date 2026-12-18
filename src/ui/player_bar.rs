@@ -13,7 +13,32 @@ pub fn animation_active(state: &PlayerState) -> bool {
 }
 
 /// 播放列重繪節流(UI-006.N1):動畫 ≤30fps。
-const REPAINT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(33);
+pub(crate) const REPAINT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(33);
+
+/// 狀態五態 triple 編碼(UI-002.F3):(圖示, 文字, 顏色);緩衝中圖示
+/// 為 None(轉弧 spinner,隨幀時間旋轉)。播放列與小型面板共用。
+pub(crate) fn status_triple(
+    state: &PlayerState,
+    p: &theme::Palette,
+) -> (Option<icons::Icon>, String, Color32) {
+    match state {
+        PlayerState::Stopped => (Some(icons::Icon::Stop), "停止".into(), p.text_weak),
+        // 緩衝中:轉弧(None = spinner),隨幀時間旋轉(UI-002.F3/F5)。
+        PlayerState::Buffering => (None, "緩衝中…".into(), theme::semantic::INFO),
+        PlayerState::Playing => (Some(icons::Icon::Play), "播放中".into(), theme::semantic::PLAYING),
+        PlayerState::Paused => (Some(icons::Icon::Pause), "暫停".into(), p.text_weak),
+        PlayerState::Reconnecting { attempt } => (
+            Some(icons::Icon::Reconnect),
+            format!("重連中(第 {attempt} 次)"),
+            theme::semantic::WARN,
+        ),
+        PlayerState::Error { message, .. } => (
+            Some(icons::Icon::Error),
+            message.clone(),
+            theme::semantic::ERROR,
+        ),
+    }
+}
 
 pub fn draw(app: &mut MyRadioApp, ui: &mut Ui) {
     let p = theme::palette(ui.visuals().dark_mode);
@@ -90,9 +115,28 @@ pub fn draw(app: &mut MyRadioApp, ui: &mut Ui) {
     play_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     transport_button(ui, egui::pos2(cx + 52.0, cy), icons::Icon::Next, p, || app.engine.send(Command::Next));
 
-    // --- 右段:靜音 + 音量(細款)---
-    let mute_rect = Rect::from_center_size(
+    // --- 右段:小型面板切換 + 靜音 + 音量(細款)---
+    // 小型面板切換按鈕(UI-009.F2):切到小型播放器面板。
+    let compact_rect = Rect::from_center_size(
         egui::pos2(bar.max.x - 28.0, cy),
+        egui::vec2(28.0, 28.0),
+    );
+    let compact_resp =
+        ui.interact(compact_rect, ui.auto_id_with("compact_panel"), egui::Sense::click());
+    let compact_clicked = compact_resp.clicked();
+    {
+        let painter = ui.painter();
+        if compact_resp.hovered() {
+            painter.rect_filled(compact_rect, egui::CornerRadius::same(6), p.hover);
+        }
+        icons::paint(painter, icons::Icon::Compact, compact_rect.center(), 15.0, p.text);
+    }
+    compact_resp
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("小型面板");
+
+    let mute_rect = Rect::from_center_size(
+        egui::pos2(bar.max.x - 62.0, cy),
         egui::vec2(28.0, 28.0),
     );
     let mute_id = ui.auto_id_with("mute");
@@ -128,6 +172,9 @@ pub fn draw(app: &mut MyRadioApp, ui: &mut Ui) {
         if app.muted && new_vol > 0 {
             app.set_muted(false); // dragging the slider unmutes
         }
+    }
+    if compact_clicked {
+        app.set_panel_mode(crate::app::PanelMode::Mini);
     }
 
     // --- 動畫重繪節流(UI-006.N1):播放中 ≤30fps ---
@@ -191,23 +238,7 @@ fn draw_status_line(
     accent: Color32,
     ctx: &egui::Context,
 ) {
-    let (icon, text, color): (Option<icons::Icon>, String, Color32) = match &app.state {
-        PlayerState::Stopped => (Some(icons::Icon::Stop), "停止".into(), p.text_weak),
-        // 緩衝中:轉弧(None = spinner),隨幀時間旋轉(UI-002.F3/F5)。
-        PlayerState::Buffering => (None, "緩衝中…".into(), theme::semantic::INFO),
-        PlayerState::Playing => (Some(icons::Icon::Play), "播放中".into(), theme::semantic::PLAYING),
-        PlayerState::Paused => (Some(icons::Icon::Pause), "暫停".into(), p.text_weak),
-        PlayerState::Reconnecting { attempt } => (
-            Some(icons::Icon::Reconnect),
-            format!("重連中(第 {attempt} 次)"),
-            theme::semantic::WARN,
-        ),
-        PlayerState::Error { message, .. } => (
-            Some(icons::Icon::Error),
-            message.clone(),
-            theme::semantic::ERROR,
-        ),
-    };
+    let (icon, text, color) = status_triple(&app.state, p);
     // 向量圖示(UI-002.F5)+ 文字(triple 編碼維持,F3)。
     let painter = ui.painter();
     let icon_w = 12.0;
@@ -264,7 +295,8 @@ fn draw_status_line(
 }
 
 /// 上一台/下一台純圖示按鈕(向量圖示,UI-002.F5;hover 底)。
-fn transport_button(
+/// 播放列與小型面板(UI-009.F3)共用。
+pub(crate) fn transport_button(
     ui: &mut Ui,
     center: egui::Pos2,
     icon: icons::Icon,

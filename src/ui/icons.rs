@@ -5,8 +5,8 @@
 //! 座標約定:圖示畫在以 `center` 為中心、邊長 `size` 的正方形內;
 //! 正規化座標 x 向右、y 向下(螢幕座標)。
 
-use egui::epaint::{CircleShape, EllipseShape};
-use egui::{Color32, Pos2, Shape, Stroke, Vec2};
+use egui::epaint::{CircleShape, EllipseShape, RectShape};
+use egui::{Color32, Pos2, Rect, Shape, Stroke, Vec2};
 
 /// 播放列圖示種類(UI-002.F5)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +31,10 @@ pub enum Icon {
     Error,
     /// 封面佔位符:音符。
     Note,
+    /// 小型面板切換(UI-009.F2):PiP 風 — 視窗輪廓+右下小矩形。
+    Compact,
+    /// 返回完整 UI(UI-009.F3):全框角括號(展開至完整視窗)。
+    Expand,
 }
 
 impl Icon {
@@ -47,6 +51,8 @@ impl Icon {
             Icon::Reconnect => "reconnect",
             Icon::Error => "error",
             Icon::Note => "note",
+            Icon::Compact => "compact",
+            Icon::Expand => "expand",
         }
     }
 }
@@ -163,7 +169,46 @@ pub fn shapes(icon: Icon, center: Pos2, size: f32, color: Color32) -> Vec<Shape>
                 .collect();
             vec![head, stem, Shape::line(flag, Stroke::new(0.075 * size, color))]
         }
+        Icon::Compact => pip(center, size, color),
+        Icon::Expand => corners(center, size, color),
     }
+}
+
+/// PiP 風圖示(UI-009.F2):視窗輪廓 + 右下角填充小矩形(小型播放視窗),
+/// 隱含「縮成小視窗」。
+fn pip(center: Pos2, size: f32, color: Color32) -> Vec<Shape> {
+    // 視窗輪廓(僅描邊、不填充)。
+    let frame = Shape::Rect(RectShape::stroke(
+        Rect::from_min_max(pt(center, size, -0.44, -0.34), pt(center, size, 0.44, 0.34)),
+        egui::CornerRadius::same(2),
+        Stroke::new(0.09 * size, color),
+        egui::StrokeKind::Middle,
+    ));
+    // 右下角填充小矩形(小型視窗)。
+    let mini = Shape::Rect(RectShape::filled(
+        Rect::from_min_max(pt(center, size, 0.08, 0.02), pt(center, size, 0.34, 0.24)),
+        egui::CornerRadius::same(1),
+        color,
+    ));
+    vec![frame, mini]
+}
+
+/// 全框角標圖示(UI-009.F2):四個 L 形角括號,隱含「展開至完整視窗」。
+fn corners(center: Pos2, size: f32, color: Color32) -> Vec<Shape> {
+    let a = 0.44; // 角點位置
+    let b = 0.16; // 臂端(臂長 ≈ 0.28·size)
+    let mut v = Vec::new();
+    for (sx, sy) in [(1.0f32, 1.0f32), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+        v.push(Shape::line(
+            vec![
+                pt(center, size, sx * a, sy * b),
+                pt(center, size, sx * a, sy * a),
+                pt(center, size, sx * b, sy * a),
+            ],
+            Stroke::new(0.09 * size, color),
+        ));
+    }
+    v
 }
 
 /// 繪製圖示到 painter(UI-002.F5)。
@@ -287,7 +332,7 @@ fn arc_points(center: Pos2, radius: f32, a0: f32, a1: f32, steps: usize) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::epaint::{CircleShape, EllipseShape, PathShape};
+    use egui::epaint::{CircleShape, EllipseShape, PathShape, RectShape};
     use std::f32::consts::{FRAC_PI_2, TAU};
 
     const C: Pos2 = Pos2 { x: 100.0, y: 100.0 };
@@ -301,6 +346,13 @@ mod tests {
     fn as_path(shape: &Shape) -> Option<&PathShape> {
         match shape {
             Shape::Path(p) => Some(p),
+            _ => None,
+        }
+    }
+
+    fn as_rect(shape: &Shape) -> Option<&RectShape> {
+        match shape {
+            Shape::Rect(r) => Some(r),
             _ => None,
         }
     }
@@ -615,6 +667,72 @@ mod tests {
                     && (points[0].y - C.y) * (points[1].y - C.y) < 0.0)
         });
         assert!(slash, "斜線跨越中心(與喇叭重疊)");
+    }
+
+    // spec: UI-009.F2(Compact = PiP 視窗輪廓+右下填充小矩形;Expand = 四角括號)
+    #[test]
+    fn ui_009_f2_compact_and_expand_icons() {
+        // --- Compact:PiP — 描邊視窗輪廓 + 填充小矩形(右下、明顯較小)---
+        let s = shapes(Icon::Compact, C, SZ, WHITE);
+        let rects: Vec<&RectShape> = s.iter().filter_map(as_rect).collect();
+        assert_eq!(rects.len(), 2, "PiP = 視窗輪廓 + 小型視窗");
+        let frame = rects
+            .iter()
+            .find(|r| r.fill == Color32::TRANSPARENT)
+            .expect("視窗輪廓:僅描邊不填充");
+        let mini = rects.iter().find(|r| r.fill == WHITE).expect("小型視窗:填充");
+        assert!(frame.stroke.width > 0.0, "輪廓有描邊");
+        assert!(
+            frame.rect.contains_rect(mini.rect),
+            "小型視窗在輪廓內部(不越界)"
+        );
+        assert!(
+            mini.rect.min.x > C.x && mini.rect.min.y > C.y,
+            "小型視窗在右下象限"
+        );
+        let frame_area = frame.rect.width() * frame.rect.height();
+        let mini_area = mini.rect.width() * mini.rect.height();
+        assert!(mini_area < frame_area / 4.0, "小型視窗明顯較小");
+
+        // --- Expand:四角括號 — 四條 3 點開放折線;90° 旋轉對稱 ---
+        let s = shapes(Icon::Expand, C, SZ, WHITE);
+        let paths: Vec<&PathShape> = s.iter().filter_map(as_path).collect();
+        assert_eq!(paths.len(), 4, "四個角括號");
+        let big = 0.40 * SZ;
+        for t in &paths {
+            assert!(!t.closed && t.points.len() == 3, "L 形 = 3 點開放折線");
+            assert_eq!(t.fill, Color32::TRANSPARENT, "折線不填充");
+            // 角點:兩座標皆大;臂端:恰好一個座標大、一個小。
+            let corner = t
+                .points
+                .iter()
+                .filter(|q| (q.x - C.x).abs() > big && (q.y - C.y).abs() > big)
+                .count();
+            assert_eq!(corner, 1, "恰一個角點");
+            let ends = t
+                .points
+                .iter()
+                .filter(|q| ((q.x - C.x).abs() > big) != ((q.y - C.y).abs() > big))
+                .count();
+            assert_eq!(ends, 2, "兩個臂端(一大一小)");
+        }
+        // 90° 旋轉對稱:點集在 (dx,dy) → (-dy,dx) 下不變。
+        let pts: Vec<(f32, f32)> = paths
+            .iter()
+            .flat_map(|p| p.points.iter())
+            .map(|q| (q.x - C.x, q.y - C.y))
+            .collect();
+        let norm = |v: &[(f32, f32)]| {
+            let mut s = v.to_vec();
+            s.sort_by(|a, b| {
+                a.0.partial_cmp(&b.0)
+                    .unwrap()
+                    .then(a.1.partial_cmp(&b.1).unwrap())
+            });
+            s
+        };
+        let rotated: Vec<(f32, f32)> = pts.iter().map(|&(x, y)| (-y, x)).collect();
+        assert_eq!(norm(&pts), norm(&rotated), "繞中心 90° 旋轉對稱");
     }
 
     #[test]

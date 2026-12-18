@@ -154,6 +154,7 @@ CREATE TABLE rb_meta (
   "accent_color": "",           // 強調色 preset key(""=預設;blue/green/orange/red/purple/cyan)
   "hotkeys": {},                // 自訂快捷鍵(action → "ctrl+alt+j" 樣式;未設定=預設)
   "autostart": false,           // 開機啟動(SY-011;啟動時以系統實際登記對齊)
+  "panel_mode": "full",         // 面板模式(UI-009.F4):full | mini(小型播放器面板)
   "language": "zh-Hant",        // P1
   "close_behavior": "tray",     // tray | quit
   "buffer_target_secs": 8,

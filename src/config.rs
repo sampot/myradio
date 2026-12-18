@@ -37,6 +37,8 @@ pub struct Config {
     pub rb_sync_days: u32,
     /// 開機啟動(SY-011.F1;預設關。啟動時以系統實際登記為準對齊)
     pub autostart: bool,
+    /// 面板模式(UI-009.F4):"full" | "mini"(小型播放器面板);預設 "full"
+    pub panel_mode: String,
     pub window: WindowConfig,
 }
 
@@ -66,6 +68,7 @@ impl Default for Config {
             rb_auto_sync: true,
             rb_sync_days: 7,
             autostart: false,
+            panel_mode: "full".into(),
             window: WindowConfig::default(),
         }
     }
@@ -141,6 +144,10 @@ impl Config {
         }
         if !matches!(self.theme.as_str(), "system" | "dark" | "light") {
             self.theme = "system".into();
+        }
+        // 面板模式(UI-009.F4):未知值回落完整 UI。
+        if !matches!(self.panel_mode.as_str(), "full" | "mini") {
+            self.panel_mode = "full".into();
         }
         // 未知 accent 清空(回落預設;UI-004.F4)。
         if !crate::ui::theme::is_known_accent(&self.accent_color) {
@@ -238,6 +245,22 @@ mod tests {
         assert!(!c.hotkeys.contains_key("next"), "無修飾鍵 → 移除");
         assert!(!c.hotkeys.contains_key("bogus_action"), "未知動作 → 移除");
         assert!(!c.hotkeys.contains_key("vol_up"), "無法解析 → 移除");
+    }
+
+    // spec: UI-009.F4(面板模式持久化:預設 "full";非法值回落 "full";roundtrip 保留)
+    #[test]
+    fn ui_009_f4_panel_mode_defaults_and_sanitize() {
+        assert_eq!(Config::default().panel_mode, "full");
+        // 合法值保留 + roundtrip
+        let mini: Config = serde_json::from_str(r#"{"panel_mode": "mini"}"#).unwrap();
+        assert_eq!(mini.panel_mode, "mini");
+        let json = serde_json::to_string(&mini).unwrap();
+        let back: Config = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.panel_mode, "mini");
+        // 非法值 → sanitize 回落 "full"
+        let mut bogus: Config = serde_json::from_str(r#"{"panel_mode": "huge"}"#).unwrap();
+        bogus.sanitize();
+        assert_eq!(bogus.panel_mode, "full");
     }
 
     #[test]

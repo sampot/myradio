@@ -2,6 +2,7 @@
 //!
 //! Entry point: logging → config → library → audio engine → eframe window.
 
+use myradio::app::{FULL_MIN_SIZE, MINI_SIZE};
 use myradio::config::Config;
 use myradio::library::StationRepo;
 
@@ -41,11 +42,21 @@ fn main() -> eframe::Result {
         width: icon_w,
         height: icon_h,
     });
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_icon(icon)
-        .with_inner_size([cfg.window.width as f32, cfg.window.height as f32])
-        .with_maximized(cfg.window.maximized)
-        .with_min_inner_size([720.0, 480.0]); // SPEC §6.1
+    let mut viewport = egui::ViewportBuilder::default().with_icon(icon);
+    if cfg.panel_mode == "mini" {
+        // UI-009.F4:小型面板模式 — 視窗直接以小型尺寸開啟,不可縮放。
+        let mini = [MINI_SIZE[0], MINI_SIZE[1]];
+        viewport = viewport
+            .with_inner_size(mini)
+            .with_min_inner_size(mini)
+            .with_max_inner_size(mini)
+            .with_resizable(false);
+    } else {
+        viewport = viewport
+            .with_inner_size([cfg.window.width as f32, cfg.window.height as f32])
+            .with_maximized(cfg.window.maximized)
+            .with_min_inner_size([FULL_MIN_SIZE[0], FULL_MIN_SIZE[1]]); // UI-001.F1
+    }
     if let (Some(x), Some(y)) = (cfg.window.x, cfg.window.y) {
         viewport = viewport.with_position([x as f32, y as f32]);
     }
