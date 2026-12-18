@@ -24,6 +24,8 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
         .default_size([680.0, 480.0])
         .show(ctx, |ui| {
             // --- filters ---
+            // SR-001.F1(2026-12-18 修訂):國家/語言為選單(SR-001.F7,選項
+            // 來自本地鏡像庫);codec 篩選移除(鏡像僅含可播格式,SR-002.F9)。
             ui.horizontal(|ui| {
                 ui.label("關鍵字");
                 if ui
@@ -37,15 +39,32 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
                     app.search_touched();
                 }
                 ui.label("國家");
-                if ui
-                    .add(egui::TextEdit::singleline(&mut app.search.country).desired_width(90.0))
-                    .changed()
-                {
+                if app.search.country_options.is_empty() {
+                    // 本地庫未就緒:降級自由輸入(現行行為)。
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut app.search.country)
+                                .desired_width(120.0),
+                        )
+                        .changed()
+                    {
+                        app.search_touched();
+                    }
+                } else if crate::ui::combo::searchable_combo(
+                    ui,
+                    "search_country",
+                    &mut app.search.country,
+                    &app.search.country_options,
+                    170.0,
+                ) {
                     app.search_touched();
                 }
                 ui.label("標籤");
                 if ui
-                    .add(egui::TextEdit::singleline(&mut app.search.tag).desired_width(90.0))
+                    .add(
+                        egui::TextEdit::singleline(&mut app.search.tag)
+                            .desired_width(90.0),
+                    )
                     .changed()
                 {
                     app.search_touched();
@@ -53,17 +72,24 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
             });
             ui.horizontal(|ui| {
                 ui.label("語言");
-                if ui
-                    .add(egui::TextEdit::singleline(&mut app.search.language).desired_width(90.0))
-                    .changed()
-                {
-                    app.search_touched();
-                }
-                ui.label("Codec");
-                if ui
-                    .add(egui::TextEdit::singleline(&mut app.search.codec).desired_width(90.0))
-                    .changed()
-                {
+                if app.search.language_options.is_empty() {
+                    // 本地庫未就緒:降級自由輸入(現行行為)。
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut app.search.language)
+                                .desired_width(120.0),
+                        )
+                        .changed()
+                    {
+                        app.search_touched();
+                    }
+                } else if crate::ui::combo::searchable_combo(
+                    ui,
+                    "search_language",
+                    &mut app.search.language,
+                    &app.search.language_options,
+                    170.0,
+                ) {
                     app.search_touched();
                 }
                 if ui.button("搜尋").clicked() {
@@ -228,7 +254,9 @@ pub fn params_of(app: &MyRadioApp, offset: u32) -> SearchParams {
         country: non_empty(&app.search.country),
         language: non_empty(&app.search.language),
         tag: non_empty(&app.search.tag),
-        codec: non_empty(&app.search.codec),
+        // SR-001.F1 修訂:codec 篩選移除(鏡像僅含可播格式,SR-002.F9);
+        // 欄位保留供遠端 API 語義對齊。
+        codec: None,
         limit: SEARCH_PAGE,
         offset,
     }

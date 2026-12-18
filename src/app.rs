@@ -31,7 +31,10 @@ pub struct SearchState {
     pub country: String,
     pub language: String,
     pub tag: String,
-    pub codec: String,
+    /// 國家/語言選單選項快取(SR-001.F7):面板開啟與同步/匯入完成時自本地
+    /// 鏡像庫載入;空 = 本地庫未就緒 → UI 降級自由輸入。
+    pub country_options: Vec<String>,
+    pub language_options: Vec<String>,
     pub results: Vec<SearchStation>,
     /// Offset of the next "load more" page.
     pub offset: u32,
@@ -788,9 +791,31 @@ impl MyRadioApp {
 
     pub fn open_search(&mut self) {
         self.search.open = true;
+        // SR-001.F7:每次開啟面板重新載入選單選項(資料庫可能已換檔)。
+        self.refresh_search_filter_options();
         // Fire the first search immediately if a query is already typed.
         if !self.search.query.trim().is_empty() && self.search.results.is_empty() {
             self.search_now();
+        }
+    }
+
+    /// 載入國家/語言選單選項(SR-001.F7):搜尋面板開啟時與同步/匯入完成後
+    /// 呼叫。本地庫未就緒時選項保持空 → UI 降級為自由輸入。目前選值不在
+    /// 新選項內(如同步換檔後)時重置為「全部」。
+    pub fn refresh_search_filter_options(&mut self) {
+        let Some(path) = self.rb_db.as_ref() else { return };
+        let Ok(conn) = localdb::open_read(path) else { return };
+        self.search.country_options = localdb::distinct_countries(&conn).unwrap_or_default();
+        self.search.language_options = localdb::distinct_languages(&conn).unwrap_or_default();
+        if !self.search.country.is_empty()
+            && !self.search.country_options.iter().any(|c| c == &self.search.country)
+        {
+            self.search.country.clear();
+        }
+        if !self.search.language.is_empty()
+            && !self.search.language_options.iter().any(|l| l == &self.search.language)
+        {
+            self.search.language.clear();
         }
     }
 
@@ -971,6 +996,8 @@ impl MyRadioApp {
                     tracing::info!(row_count, "電台資料庫已就緒,搜尋改用本地資料庫");
                     self.rb_info = Some(localdb::RbInfo { synced_at, row_count });
                     self.rb_sync.status = RbSyncStatus::Idle;
+                    // SR-001.F7:資料庫換檔後選單選項隨之更新。
+                    self.refresh_search_filter_options();
                     // 搜尋面板開著就立即改用本地結果(首次下載完成時)。
                     if self.search.open {
                         self.search_now();
@@ -1332,7 +1359,7 @@ impl MyRadioApp {
     }
 
     /// Marquee 水平偏移(UI-002.F2):更新捲動偏移並請求重繪,回傳相对
-    /// 裁切區左緣的 x。`line` 变更時重置。
+    /// 裁切區左緣的 x。`line` 變更時重置。
     pub fn marquee_x(&mut self, line: &str, text_w: f32, avail: f32) -> f32 {
         const SPEED: f32 = 40.0; // points/second
         const GAP: f32 = 60.0; // pause between passes

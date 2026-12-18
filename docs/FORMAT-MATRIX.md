@@ -18,6 +18,10 @@
 | AC-3 等其他 | 極罕見 | ❌ | 明確「不支援格式」提示、不無限重試(AU-006) |
 | HLS AES-128 加密 | 部分 broadcaster | ❌ | 明確提示不支援、不重試(AU-008.F7);LL-HLS/DASH 不在本版 |
 
+> 本地電台資料庫鏡像(SR-002.F9):同步/初始匯入只收錄本矩陣可播的格式
+> (`hls=1` 豁免 — HLS 容器由 AU-008 支援、codec 欄位不可靠);不支援者
+> 不入庫、不出現在搜尋結果。白名單實作:`src/search/codec_support.rs`。
+
 ## 授權備註(散佈義務,M4)
 
 - `symphonia-adapter-fdk-aac`:vendored fdk-aac(Fraunhofer FDK AAC,

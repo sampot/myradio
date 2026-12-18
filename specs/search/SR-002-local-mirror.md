@@ -14,6 +14,7 @@ sources: [SPEC.md v0.2 FR-07(legacy,本地化部分)+ §5.7, ADR-001]
 讓整個 Radio Browser 目錄落地本地 SQLite,搜尋/自愈離線可用且不再每次
 連線 API。首次啟動以編譯進程式的快照(內建初始資料庫)立即提供本地搜尋,
 完整目錄由背景批次同步取代;同步採原子換檔,失敗不影響現用資料庫。
+2026-12-18 起鏡像僅含程式可播的格式(F9)。
 
 ## Requirements
 
@@ -29,6 +30,15 @@ sources: [SPEC.md v0.2 FR-07(legacy,本地化部分)+ §5.7, ADR-001]
 - **SR-002.F6**(MUST)同步與初始匯入不可並行(共用同一 staging 檔),以 `is_busy()` 守衛。
 - **SR-002.F7**(MUST)除同步外 app 不連線 Radio Browser(搜尋查本地 SR-001;播放不回報 clickcount — 已移除)。
 - **SR-002.F8**(SHOULD)鏡像庫讀取採每查詢開啟(無長連線,避開 Windows rename 鎖檔問題)。
+- **SR-002.F9**(MUST)不支援格式不入鏡像(2026-12-18):同步與初始匯入
+  共用同一過濾 — 跳過「`hls=0` 且 codec 不在支援清單」的車站。支援清單
+  對齊 SY-007/docs/FORMAT-MATRIX.md:MP3、AAC、AAC+、OGG(Vorbis)、Opus、
+  FLAC、WAV(不區分大小寫;codec 遺失/空值之非 HLS 車站無法確認可播,
+  同樣排除)。`hls=1` 一律保留 — HLS 為程式支援的容器(AU-008),其 codec
+  欄位不可靠(UNKNOWN 含 BBC Radio 4 等已實測可播電台)。FLV、非 HLS 之
+  UNKNOWN/AC-3 等由此排除(實測全目錄約 0.05%)。快照資產本身不變(F3 之
+  產生器維持原始快照),過濾發生於寫入時;既有鏡像於下次同步原子換檔後
+  乾淨(最長 `rb_sync_days` 天,或手動「立即更新」),不做就地 migration。
 
 ### Non-functional requirements
 
@@ -41,12 +51,20 @@ sources: [SPEC.md v0.2 FR-07(legacy,本地化部分)+ §5.7, ADR-001]
 - [x] 端對端(ignored):真實同步 ≈7 萬筆、105 秒 → 本地搜尋成功
 - [x] 首啟動冒煙:無本地庫 → 自動匯入 2 萬筆(67ms)→ 搜尋立即本地
 - [x] 同步失敗不影響現用資料庫(原子換檔 + 失敗保留原庫測試)
+- [x] 格式過濾測試:不支援 codec 不入庫、HLS 一律保留、匯入同過濾
+      (SR-002.F9)— `codec_support_*` ×3、`sr_002_f9_sync_skips_unsupported_codecs`、
+      `sr_002_f9_seed_import_filters_unsupported` + 真實首啟動冒煙
+      (2 萬筆快照 → 19,983 入庫/17 剔除,2026-12-18)
 
 ## Status & gaps
 
 - 已實作(v0.2.0)。官方每日 gz 備份(`backups.radio-browser.info`)評估後
   不採用:缺 codec/bitrate/hls/clickcount/url_resolved 欄位。快照需隨版本
   提交,每次發布前重跑產生器。
+- 2026-12-18:F9 落地 — `search/codec_support.rs` 白名單 + 同步寫入時過濾
+  (sync/seed 共用路徑);真實首啟動冒煙:20,000 筆快照 → 19,983 入庫/17
+  剔除(FLV 7 + 非 HLS UNKNOWN 10),HLS(含 BBC Radio 4 等 UNKNOWN)全數
+  保留。既有鏡像不做就地清理,下次同步原子換檔後乾淨。
 
 ## Open questions
 

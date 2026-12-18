@@ -44,6 +44,8 @@ pub struct SyncSummary {
     pub rows: i64,
     /// Unix seconds when the sync completed.
     pub synced_at: i64,
+    /// Rows skipped by the format filter (SR-002.F9).
+    pub skipped: usize,
 }
 
 /// Sync `db_path` from the live API (production entry point).
@@ -105,10 +107,16 @@ where
         let tx = conn.unchecked_transaction().map_err(|e| format!("開啟交易失敗:{e}"))?;
         let mut stmt = tx.prepare(INSERT_SQL).map_err(|e| format!("準備寫入敘述失敗:{e}"))?;
         let mut downloaded = 0usize;
+        let mut skipped = 0usize;
         let mut exhausted = false;
         for page in 0..MAX_PAGES {
             let page_rows = fetch(page * PAGE_SIZE)?;
             for s in &page_rows {
+                // SR-002.F9:不支援格式不入鏡像(同步與 seed 匯入共用此路徑)。
+                if !s.is_format_supported() {
+                    skipped += 1;
+                    continue;
+                }
                 stmt.execute(rusqlite::params![
                     s.stationuuid,
                     s.name,
@@ -150,7 +158,7 @@ where
         )
         .map_err(|e| format!("寫入同步資訊失敗:{e}"))?;
         tx.commit().map_err(|e| format!("提交交易失敗:{e}"))?;
-        SyncSummary { rows: count, synced_at: now }
+        SyncSummary { rows: count, synced_at: now, skipped }
     };
     drop(conn); // close before the rename (Windows file locking)
 
@@ -163,6 +171,10 @@ where
         std::fs::remove_file(PathBuf::from(side)).ok();
     }
     tracing::info!(rows = summary.rows, "電台資料庫同步完成");
+    if summary.skipped > 0 {
+        // Charter: tracing logs are English.
+        tracing::info!(skipped = summary.skipped, "unsupported formats skipped (SR-002.F9)");
+    }
     Ok(summary)
 }
 
@@ -193,6 +205,23 @@ mod tests {
             "url_resolved": url,
             "clickcount": clicks,
             "hls": 0,
+            // SR-002.F9:fixture 須帶支援清單內的 codec,否則被格式過濾剔除
+            // (過濾本身由 sr_002_f9_* 測試覆蓋)。
+            "codec": "MP3",
+        }))
+        .unwrap()
+    }
+
+    /// Station with explicit codec/hls (SR-002.F9 tests).
+    fn st_codec(uuid: &str, name: &str, codec: Option<&str>, hls: i64, clicks: i64) -> SearchStation {
+        serde_json::from_value(serde_json::json!({
+            "stationuuid": uuid,
+            "name": name,
+            "url": format!("http://{uuid}/"),
+            "url_resolved": format!("http://{uuid}/"),
+            "codec": codec,
+            "clickcount": clicks,
+            "hls": hls,
         }))
         .unwrap()
     }
@@ -312,6 +341,46 @@ mod tests {
         let summary = sync(&path, 5, scripted(vec![Ok(vec![])]), |_| {}).unwrap();
         assert_eq!(summary.rows, 0);
         assert!(localdb::info(&path).is_some());
+    }
+
+    /// SR-002.F9:同步寫入時過濾不支援格式 — 非 HLS 且 codec 不在白名單
+    /// (FLV、UNKNOWN、遺失)的車站不入庫;hls=1 一律保留(AU-008 容器,
+    /// codec 欄位不可靠 — UNKNOWN 含 BBC Radio 4 等可播電台)。
+    #[test]
+    fn sr_002_f9_sync_skips_unsupported_codecs() {
+        let path = temp_path("codec-filter");
+        let pages = vec![
+            Ok(vec![
+                st_codec("mp3", "MP3 One", Some("MP3"), 0, 70),
+                st_codec("flv", "FLV One", Some("FLV"), 0, 60),
+                st_codec("unk", "Unknown One", Some("UNKNOWN"), 0, 50),
+                st_codec("unk-hls", "Unknown HLS", Some("UNKNOWN"), 1, 40),
+                st_codec("aac-h264", "AAC With Video", Some("AAC,H.264"), 1, 30),
+                st_codec("nocodec", "No Codec", None, 0, 20),
+                st_codec("flac", "FLAC One", Some("flac"), 0, 10),
+            ]),
+            Ok(vec![]),
+        ];
+        let summary = sync(&path, 100, scripted(pages), |_| {}).unwrap();
+
+        // 保留:mp3、unk-hls、aac-h264、flac(大小寫不敏感);剔除:flv、unk、nocodec。
+        assert_eq!(summary.rows, 4, "只有可播格式入庫");
+        assert_eq!(summary.skipped, 3, "剔除數須計入摘要");
+
+        let conn = localdb::open_read(&path).unwrap();
+        let stored: i64 = conn
+            .query_row("SELECT COUNT(*) FROM rb_stations", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stored, 4, "資料庫實體不得含不支援格式");
+        let list = localdb::search(
+            &conn,
+            &SearchParams { name: String::new(), limit: 50, ..Default::default() },
+        )
+        .unwrap();
+        let mut found: Vec<&str> = list.iter().map(|s| s.name.as_str()).collect();
+        found.sort_unstable();
+        assert_eq!(found, vec!["AAC With Video", "FLAC One", "MP3 One", "Unknown HLS"]);
+        std::fs::remove_file(&path).ok();
     }
 
     /// Live end-to-end (network): sync the real database and search the

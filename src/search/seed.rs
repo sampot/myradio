@@ -73,14 +73,16 @@ mod tests {
     use crate::search::{SearchParams, localdb};
 
     /// Small fixture in the generator's format.
+    /// (SR-002.F9:每列須帶支援清單內的 codec,否則被格式過濾剔除 —
+    /// 過濾本身由 `sr_002_f9_seed_import_filters_unsupported` 覆蓋。)
     const FIXTURE: &str = r#"{
       "generated_at": 1700000000,
       "source": "test fixture",
       "count": 3,
       "stations": [
-        {"stationuuid":"s1","name":"Seed One","url_resolved":"http://one/","clickcount":30,"hls":0,"lastcheckok":1},
+        {"stationuuid":"s1","name":"Seed One","url_resolved":"http://one/","codec":"MP3","clickcount":30,"hls":0,"lastcheckok":1},
         {"stationuuid":"s2","name":"Seed Two","url_resolved":"http://two/","tags":"rock","country":"Taiwan","countrycode":"TW","language":"chinese","codec":"MP3","bitrate":128,"clickcount":20,"hls":0,"lastcheckok":1},
-        {"stationuuid":"s3","name":"Broken Seed","url_resolved":"http://three/","clickcount":10,"hls":0,"lastcheckok":0}
+        {"stationuuid":"s3","name":"Broken Seed","url_resolved":"http://three/","codec":"MP3","clickcount":10,"hls":0,"lastcheckok":0}
       ]
     }"#;
 
@@ -142,6 +144,39 @@ mod tests {
         let err = import_snapshot("{not json", &path, |_| {}).unwrap_err();
         assert!(err.contains("初始資料解析失敗"), "{err}");
         assert!(!path.exists(), "no database may be created on parse failure");
+    }
+
+    /// SR-002.F9:seed 匯入與同步共用同一過濾 — 非 HLS 且 codec 不在白名單
+    /// 的車站不入庫;hls=1(UNKNOWN 等)一律保留。
+    #[test]
+    fn sr_002_f9_seed_import_filters_unsupported() {
+        let fixture = r#"{
+          "generated_at": 1700000000,
+          "source": "test fixture",
+          "count": 4,
+          "stations": [
+            {"stationuuid":"f1","name":"Good MP3","url_resolved":"http://one/","codec":"MP3","clickcount":30,"hls":0,"lastcheckok":1},
+            {"stationuuid":"f2","name":"Bad FLV","url_resolved":"http://two/","codec":"FLV","clickcount":20,"hls":0,"lastcheckok":1},
+            {"stationuuid":"f3","name":"Unknown HLS","url_resolved":"http://three/","codec":"UNKNOWN","clickcount":10,"hls":1,"lastcheckok":1},
+            {"stationuuid":"f4","name":"No Codec","url_resolved":"http://four/","clickcount":5,"hls":0,"lastcheckok":1}
+          ]
+        }"#;
+        let path = temp_path("codec-filter");
+        let summary = import_snapshot(fixture, &path, |_| {}).unwrap();
+
+        assert_eq!(summary.rows, 2, "只匯入可播格式(Good MP3 + Unknown HLS)");
+        assert_eq!(summary.skipped, 2, "FLV 與無 codec 者剔除");
+
+        let conn = localdb::open_read(&path).unwrap();
+        let list = localdb::search(
+            &conn,
+            &SearchParams { name: String::new(), limit: 50, ..Default::default() },
+        )
+        .unwrap();
+        let mut found: Vec<&str> = list.iter().map(|s| s.name.as_str()).collect();
+        found.sort_unstable();
+        assert_eq!(found, vec!["Good MP3", "Unknown HLS"]);
+        std::fs::remove_file(&path).ok();
     }
 
     /// The committed snapshot must parse and import (guards the asset that

@@ -165,6 +165,35 @@ fn trimmed(opt: &Option<String>) -> Option<&str> {
     opt.as_deref().map(str::trim).filter(|s| !s.is_empty())
 }
 
+/// 國家選單選項(SR-001.F7):見 [`distinct_facet_values`]。
+pub fn distinct_countries(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    distinct_facet_values(conn, "country")
+}
+
+/// 語言選單選項(SR-001.F7):見 [`distinct_facet_values`]。
+pub fn distinct_languages(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    distinct_facet_values(conn, "language")
+}
+
+/// 選單選項:非空 DISTINCT 值,依站數遞減、同數按名稱遞增;僅 hidebroken
+/// 語義內之車站(與 [`search`] 一致)。欄位名稱來自內部呼叫端(固定兩值),
+/// 非使用者輸入。
+fn distinct_facet_values(conn: &Connection, column: &'static str) -> rusqlite::Result<Vec<String>> {
+    debug_assert!(matches!(column, "country" | "language"));
+    let sql = format!(
+        "SELECT {column} FROM rb_stations \
+         WHERE COALESCE(lastcheckok, 1) = 1 AND {column} IS NOT NULL AND TRIM({column}) != '' \
+         GROUP BY {column} ORDER BY COUNT(*) DESC, {column} ASC"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r?);
+    }
+    Ok(out)
+}
+
 fn row_to_station(row: &rusqlite::Row) -> rusqlite::Result<SearchStation> {
     Ok(SearchStation {
         stationuuid: row.get("stationuuid")?,
@@ -307,6 +336,45 @@ mod tests {
         let mut p = params("");
         p.language = Some("chin".into());
         assert_eq!(names(&search(&conn, &p).unwrap()), vec!["Rock Radio"]);
+    }
+
+    /// SR-001.F7:國家/語言選單選項 — 非空 DISTINCT 值、依站數遞減、同數按
+    /// 名稱遞增;僅 hidebroken 語義內之車站(與搜尋一致,同 F6)。
+    #[test]
+    fn sr_001_f7_facet_options_frequency_ordered() {
+        // spec: SR-001.F7
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(RB_SCHEMA).unwrap();
+        // (country, language, lastcheckok)
+        let rows: [(&str, &str, i64); 8] = [
+            ("United States", "english", 1),
+            ("United States", "english", 1),
+            ("Germany", "german", 1),
+            ("Taiwan", "chinese", 1),
+            ("France", "french", 0),   // broken → 與搜尋同隱 → 不進選單
+            ("", "spanish", 1),        // 空 country 不進國家選單;spanish 進語言選單
+            ("Norway", "", 1),         // Norway 進國家選單;空 language 不進語言選單
+            ("Japan", "japanese", -1), // NULL lastcheckok → COALESCE=1 → 進選單
+        ];
+        for (i, (country, lang, check)) in rows.into_iter().enumerate() {
+            conn.execute(
+                "INSERT INTO rb_stations (stationuuid, name, country, language, lastcheckok, clickcount) \
+                 VALUES (?1, ?2, NULLIF(?3, ''), NULLIF(?4, ''), \
+                 CASE WHEN ?5 < 0 THEN NULL ELSE ?5 END, 10)",
+                params![format!("u{i}"), "X", country, lang, check],
+            )
+            .unwrap();
+        }
+
+        let countries = distinct_countries(&conn).unwrap();
+        // US=2 最多;Germany/Japan/Norway/Taiwan 各 1 → 名稱遞增;
+        // France 隱藏;空值剔除。
+        assert_eq!(countries, vec!["United States", "Germany", "Japan", "Norway", "Taiwan"]);
+
+        let languages = distinct_languages(&conn).unwrap();
+        // english=2 最多;chinese/german/japanese/spanish 各 1 → 名稱遞增;
+        // french(broken)、空值剔除。
+        assert_eq!(languages, vec!["english", "chinese", "german", "japanese", "spanish"]);
     }
 
     #[test]

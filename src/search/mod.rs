@@ -8,6 +8,7 @@
 //! code path stays uniform).
 
 pub mod client;
+pub mod codec_support;
 pub mod localdb;
 pub mod model;
 pub mod seed;
