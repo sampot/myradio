@@ -40,8 +40,8 @@ isomp4。**明確不採用 ffmpeg/外部程式/GPL 函式庫**(路線決策見 A
   不無聲失敗。
 - **AU-008.F5**(MUST)播放控制整合:HLS 電台與 ICY 電台共用同一 Command/Event
   協議(播放/暫停/停止/換台/音量/五態狀態/重連);暫停=斷線丟緩衝(AU-001
-  語義);HLS 無 ICY metadata → 播放列降級顯示電台名(+codec/bitrate,同
-  AU-005 降級行為)。
+  語義);HLS 無 ICY metadata → 播放列降級顯示電台名(2026-12-18 修訂:
+  降級僅顯示電台名,見 AU-005.F6;UI-008.F1)。
 - **AU-008.F6**(MUST)移除「暫不支援」限制:`app.play_station` 的 HLS 攔棄
   gate 移除;搜尋面板「HLS 暫不支援」標籤移除(改為一般顯示);AU-007.F2
   自癒候選過濾解除 HLS 排除(修訂見 AU-007)。
@@ -76,6 +76,9 @@ isomp4。**明確不採用 ffmpeg/外部程式/GPL 函式庫**(路線決策見 A
   覆驗留 soak 期遇台確認)。
 - 執行期外部程式:無;依賴:無新增(自建解析/demux,reqwest 沿用)。
 - N1(起播延遲)實測記錄留 T18;AES-128(F7)與 LL-HLS/DASH 不在本版。
+- 2026-12-18:F5 交叉引用修訂(ADR-003/UI-008.F1)— 降級顯示不再含
+  codec/bitrate(見 AU-005.F6);F5 自身語義(共用協議、降級顯示電台名)
+  不變。
 
 ## Open questions
 

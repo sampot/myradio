@@ -30,7 +30,7 @@ Fraunhofer 授權,皆非 GPL、靜態編入、無執行期外部程式);授權�
 - **AU-009.F3**(MUST)格式探測與路由:既有 `decode.rs` 探測鏈擴充;探測
   失敗維持 AU-006「不支援格式」提示,不無限重試。
 - **AU-009.F4**(SHOULD)codec 顯示:播放列/狀態列顯示新 codec 名稱
-  (Opus、AAC+ 等,來源 metadata 或探測結果)。
+  (Opus、AAC+ 等,來源 metadata 或探測結果)。[retired; see UI-008.F1]
 
 ### Non-functional requirements
 
@@ -59,6 +59,10 @@ Fraunhofer 授權,皆非 GPL、靜態編入、無執行期外部程式);授權�
   FDK AAC Preferred tier + Opus adapter);`decode.rs` 接線 + Ready 延遲至
   首個可解碼封包(SBR 輸出率 2× 核心率 → 裝置配置按實際率;零輸出封包
   上限 32 收束);codec 顯示名(Opus、AAC+ 等,NowPlaying 優先於中繼資料)。
+- 2026-12-18:F4 退役(ADR-003,UI-008.F1 — UI 不顯示技術名詞)— 播放列
+  不再顯示 codec 顯示名;探測結果僅進日誌(英文,`decode.rs` 既有
+  tracing);`codec_display`/`Event::Codec`/`codec_now` 顯示管線隨之移除。
+  解碼路由(F1–F3)與授權紀律(N1)不受影響。
 - 真實串流 e2e URL 可能失效(電台改版);重取法見測試註解。
 - M4 發布前:FDK 授權散佈義務(保留授權全文 + 原始碼提供途徑,見 ADR-002
   附錄)與 libopus BSD-3 歸屬確認。
@@ -75,6 +79,6 @@ Fraunhofer 授權,皆非 GPL、靜態編入、無執行期外部程式);授權�
 ## Related
 
 - Specs: SY-007(格式矩陣)、AU-006(不支援格式提示)、AU-008(HLS 內之 AAC/MP3
-  路徑共用本管線)
+  路徑共用本管線)、UI-008.F1(用戶友善文字 — F4 退役原因)
 - Charter: AGENTS.md Hard constraints(第 4 條:ADR-002)
 - ADRs: ADR-002(待立)

@@ -39,6 +39,10 @@ sources: [SPEC.md v0.2 FR-12(legacy), ADR-001]
   → UI-004.F3/F4、開機啟動 → SY-011(均為 v0.3.0 計畫,proposal 批次);
   語言/i18n 英文 UI 延後至 backlog(2026-12-17 產品決策:個人自用、章程
   第 7 條 UI 為繁中)。
+- 2026-12-18:UI-008.F1(ADR-003)— 「關於」區移除技術棧行(「純
+  Rust(egui/eframe + symphonia + cpal)」,非 F1 條款內容);F1 條款
+  (版本、授權、radio-browser.info 致謝)不變;radio-browser.info 為資料
+  來源專有名詞,不在 UI-008.F1 禁詞範圍。
 
 ## Open questions
 

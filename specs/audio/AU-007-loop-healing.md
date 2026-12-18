@@ -39,6 +39,8 @@ sources: [SPEC.md v0.2 FR-14(legacy), ADR-001]
 - 已實作(v0.1.1);v0.2.0 起自癒先查本地鏡像(SR-002)。
 - 2026-12-17:F2 候選過濾移除 HLS 排除(v0.3.0 AU-008.F6,proposal);
   程式碼於 HLS 可播後隨 AU-008 實作生效(`app.rs` 自愈候選 filter)。
+- 2026-12-18:UI-008.F1(ADR-003)— 自愈提示文字「請手動確認串流 URL」
+  改「請手動確認電台網址」(「URL」屬技術名詞);F4 之狀態語義不變。
 
 ## Open questions
 
