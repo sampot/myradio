@@ -35,13 +35,14 @@ sources: [SPEC.md v0.2 FR-06(legacy), ADR-001]
 - [x] `icy` 解析單元測試(6 項,含單引號閉合、16-byte 單位)
 - [x] 支援 ICY 的電台可看到曲目名稱(手動,M0/M1 實測)
 - [x] 不支援的電台不受影響(手動)
-- [ ] 單元:無曲目時僅顯示電台名、無 codec/bitrate(`au_005_f6_*`)— AU-005.F6
+- [x] 單元:無曲目時僅顯示電台名、無 codec/bitrate(`au_005_f6_*`)— AU-005.F6
 
 ## Status & gaps
 
 - 已實作(v0.1.0;M0 spike 已驗證 16-byte 單位與 h2 降級)。
-- 2026-12-18:F2 退役、F6 定案(ADR-003,使用者要求 UI 不顯示技術名詞)
-  — 無曲目時僅顯示電台名;待實作。
+- 2026-12-18:F2 退役、F6 落地(ADR-003,使用者要求 UI 不顯示技術名詞)
+  — 無曲目時僅顯示電台名(`player_titles_of`/`now_playing_text_of`);
+  手動驗收待使用者確認。
 
 ## Open questions
 

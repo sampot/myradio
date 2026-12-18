@@ -1,6 +1,6 @@
 # Plan: UI-008 用戶友善文字(不顯示技術名詞)
 
-> Status: in progress | Spec: [UI-008](../specs/ui/UI-008-friendly-wording.md) | ADRs: ADR-003
+> Status: done | Spec: [UI-008](../specs/ui/UI-008-friendly-wording.md) | ADRs: ADR-003
 > A plan describes **how**, and adds no requirements; new behavior means
 > changing the spec first.
 
@@ -75,15 +75,15 @@ UI-006.F7 → SR-001.F8 → UI-008.F1/F3(純文字落地 + 管線移除 + 掃描
 
 ## Tasks
 
-- [ ] T1 (AU-006.F4) `stream_err.rs` 新測試 RED → `message()` GREEN
-- [ ] T2 (AU-005.F6/UI-002.F6) `player_titles`/`now_playing_line` 測試 RED
+- [x] T1 (AU-006.F4) `stream_err.rs` 新測試 RED → `message()` GREEN
+- [x] T2 (AU-005.F6/UI-002.F6) `player_titles`/`now_playing_line` 測試 RED
       → 實作 GREEN;移除 `codec_now`/`Event::Codec` 管線(app/engine/
       audio mod/decode;含 AU-009.F4 退役清理)
-- [ ] T3 (UI-006.F7) `tag_badge` 測試 RED → 清單列 GREEN;移除
+- [x] T3 (UI-006.F7) `tag_badge` 測試 RED → 清單列 GREEN;移除
       `codec_badge`
-- [ ] T4 (SR-001.F8) 搜尋結果 meta 測試 RED → GREEN
-- [ ] T5 (UI-008.F1/F3) 編輯器/設定/自愈文字落地;`rg` 禁詞掃描
-- [ ] T6 write-back:spec `impl`、Acceptance 勾選、Status & gaps、
+- [x] T4 (SR-001.F8) 搜尋結果 meta 測試 RED → GREEN
+- [x] T5 (UI-008.F1/F3) 編輯器/設定/自愈文字落地;`rg` 禁詞掃描
+- [x] T6 write-back:spec `impl`、Acceptance 勾選、Status & gaps、
       README 索引、CHANGELOG
 
 ## Verify

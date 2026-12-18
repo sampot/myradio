@@ -68,8 +68,8 @@ sources: [SPEC.md v0.2 §6.2/§6.4(legacy), ADR-001, 使用者美化發想(2026-
       靜音=喇叭+斜線、音量=喇叭+聲波、音符=符頭+符幹+旗號
 - [x] 手動驗收:播放列所有圖示皆為向量繪製(無 Unicode 圖形依賴)、
       深淺色主題下五態與 transport 鍵可辨識(使用者確認通過,2026-12-18)
-- [ ] 單元:無曲目時 `player_titles()` 僅回傳電台名稱、無 codec/位元率
-      (`ui_002_f6_*`)— UI-002.F6
+- [x] 單元:無曲目時 `player_titles()` 僅回傳電台名稱、無 codec/位元率
+      (`ui_002_f6_*`)— UI-002.F6(`au_005_f6_player_titles_*` 綠)
 - [ ] 手動驗收:播放列與系統匣 tooltip 不再顯示 codec/位元率 — UI-002.F6
 
 ## Status & gaps
@@ -79,9 +79,10 @@ sources: [SPEC.md v0.2 §6.2/§6.4(legacy), ADR-001, 使用者美化發想(2026-
 - F5(圖示向量化)已實作(2026-12-18,src/ui/icons.rs + player_bar.rs;
   `ui_002_f5_*` 10 項單元測試綠;離屏渲染目視檢查通過)。
   App 內手動驗收通過(2026-12-18,深淺色主題、五態與 transport 鍵)。
-- 2026-12-18:F4 退役、F6 定案(ADR-003,使用者要求 UI 不顯示技術名詞)
+- 2026-12-18:F4 退役、F6 落地(ADR-003,使用者要求 UI 不顯示技術名詞)
   — 無曲目時僅顯示電台名稱,移除 codec/位元率摘要(連帶 AU-005.F2 →
-  F6、AU-009.F4 退役);待實作。
+  F6、AU-009.F4 退役);`player_titles_of`/`now_playing_text_of` 純函數
+  + 單元測試綠。手動驗收待使用者確認。
 
 ## Open questions
 
