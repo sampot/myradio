@@ -7,6 +7,7 @@
 
 pub mod combo;
 pub mod covers;
+pub mod icons;
 pub mod nav;
 pub mod player_bar;
 pub mod search_panel;

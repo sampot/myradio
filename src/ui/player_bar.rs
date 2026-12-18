@@ -1,10 +1,10 @@
 //! Player bar (UI-002.F4):三段式版面 — 左:封面+電台名/狀態五態;
-//! 中:⏮/圓形強調色播放鍵/⏭;右:音量。播放中:LIVE 徽章+等化器
-//! 動畫(UI-006.F5,僅播放/緩衝中運行,UI-006.N1)。
+//! 中:上一台/大圓形播放鍵/下一台(向量圖示,UI-002.F5);右:音量。
+//! 播放中:LIVE 徽章+等化器動畫(UI-006.F5,僅播放/緩衝中運行,UI-006.N1)。
 
 use crate::app::MyRadioApp;
 use crate::audio::{Command, PlayerState};
-use crate::ui::theme;
+use crate::ui::{icons, theme};
 use egui::{Align2, Color32, Rect, RichText, Ui, WidgetText};
 
 /// 動畫是否運行(UI-006.N1):僅播放/緩衝中;停止/暫停/重連/錯誤不跑。
@@ -45,13 +45,7 @@ pub fn draw(app: &mut MyRadioApp, ui: &mut Ui) {
         (None, _) => {
             let painter = ui.painter();
             painter.circle_filled(cover_center, cover_size / 2.0, p.card);
-            painter.text(
-                cover_center,
-                Align2::CENTER_CENTER,
-                "♪",
-                egui::FontId::proportional(18.0),
-                p.text_weak,
-            );
+            icons::paint(painter, icons::Icon::Note, cover_center, 20.0, p.text_weak);
         }
     }
 
@@ -66,10 +60,10 @@ pub fn draw(app: &mut MyRadioApp, ui: &mut Ui) {
     draw_name_line(app, ui, name_area, &name, &meta, &p);
     draw_status_line(app, ui, bar.center().y + 12.0, text_x, &p, accent, &ctx);
 
-    // --- 中段:transport ---
+    // --- 中段:transport(UI-002.F5 向量圖示)---
     let cx = bar.center().x;
     let cy = bar.center().y;
-    transport_button(ui, egui::pos2(cx - 52.0, cy), "⏮", p, || app.engine.send(Command::Prev));
+    transport_button(ui, egui::pos2(cx - 52.0, cy), icons::Icon::Prev, p, || app.engine.send(Command::Prev));
     // 大圓形播放鍵:強調色圓底(UI-002.F4)。
     let play_rect = Rect::from_center_size(egui::pos2(cx, cy), egui::vec2(44.0, 44.0));
     let play_id = ui.auto_id_with("play");
@@ -83,22 +77,18 @@ pub fn draw(app: &mut MyRadioApp, ui: &mut Ui) {
             painter.circle_filled(play_rect.center(), 22.0, accent);
         }
         let play_icon = match &app.state {
-            PlayerState::Playing | PlayerState::Buffering | PlayerState::Reconnecting { .. } => "⏸",
-            _ => "▶",
+            PlayerState::Playing | PlayerState::Buffering | PlayerState::Reconnecting { .. } => {
+                icons::Icon::Pause
+            }
+            _ => icons::Icon::Play,
         };
-        painter.text(
-            play_rect.center(),
-            Align2::CENTER_CENTER,
-            play_icon,
-            egui::FontId::proportional(18.0),
-            Color32::BLACK,
-        );
+        icons::paint(painter, play_icon, play_rect.center(), 18.0, Color32::BLACK);
     }
     if play_resp.clicked() {
         app.toggle_play();
     }
     play_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    transport_button(ui, egui::pos2(cx + 52.0, cy), "⏭", p, || app.engine.send(Command::Next));
+    transport_button(ui, egui::pos2(cx + 52.0, cy), icons::Icon::Next, p, || app.engine.send(Command::Next));
 
     // --- 右段:靜音 + 音量(細款)---
     let mute_rect = Rect::from_center_size(
@@ -114,8 +104,8 @@ pub fn draw(app: &mut MyRadioApp, ui: &mut Ui) {
         if mute_hovered {
             painter.rect_filled(mute_rect, egui::CornerRadius::same(6), p.hover);
         }
-        let mute_icon = if app.muted { "🔇" } else { "🔊" };
-        painter.text(mute_rect.center(), Align2::CENTER_CENTER, mute_icon, egui::FontId::proportional(14.0), p.text);
+        let mute_icon = if app.muted { icons::Icon::Muted } else { icons::Icon::Volume };
+        icons::paint(painter, mute_icon, mute_rect.center(), 15.0, p.text);
     }
     if mute_clicked {
         app.set_muted(!app.muted);
@@ -200,23 +190,39 @@ fn draw_status_line(
     accent: Color32,
     ctx: &egui::Context,
 ) {
-    let (icon, text, color): (&str, String, Color32) = match &app.state {
-        PlayerState::Stopped => ("⏹", "停止".into(), p.text_weak),
-        PlayerState::Buffering => ("◌", "緩衝中…".into(), theme::semantic::INFO),
-        PlayerState::Playing => ("▶", "播放中".into(), theme::semantic::PLAYING),
-        PlayerState::Paused => ("⏸", "暫停".into(), p.text_weak),
+    let (icon, text, color): (Option<icons::Icon>, String, Color32) = match &app.state {
+        PlayerState::Stopped => (Some(icons::Icon::Stop), "停止".into(), p.text_weak),
+        // 緩衝中:轉弧(None = spinner),隨幀時間旋轉(UI-002.F3/F5)。
+        PlayerState::Buffering => (None, "緩衝中…".into(), theme::semantic::INFO),
+        PlayerState::Playing => (Some(icons::Icon::Play), "播放中".into(), theme::semantic::PLAYING),
+        PlayerState::Paused => (Some(icons::Icon::Pause), "暫停".into(), p.text_weak),
         PlayerState::Reconnecting { attempt } => (
-            "↻",
+            Some(icons::Icon::Reconnect),
             format!("重連中(第 {attempt} 次)"),
             theme::semantic::WARN,
         ),
-        PlayerState::Error { message, .. } => ("⚠", message.clone(), theme::semantic::ERROR),
+        PlayerState::Error { message, .. } => (
+            Some(icons::Icon::Error),
+            message.clone(),
+            theme::semantic::ERROR,
+        ),
     };
-    let status = format!("{icon} {text}");
-    let galley = WidgetText::from(RichText::new(&status).strong().color(color))
+    // 向量圖示(UI-002.F5)+ 文字(triple 編碼維持,F3)。
+    let painter = ui.painter();
+    let icon_w = 12.0;
+    let icon_center = egui::pos2(x + icon_w / 2.0, y);
+    match icon {
+        Some(ic) => icons::paint(painter, ic, icon_center, icon_w, color),
+        None => {
+            let t = ctx.input(|i| i.time) as f32;
+            icons::paint_spinner(painter, icon_center, icon_w / 2.0, t * 4.0, color, 1.6);
+        }
+    }
+    let text_x = x + icon_w + 6.0;
+    let galley = WidgetText::from(RichText::new(&text).strong().color(color))
         .into_galley(ui, None, 260.0, egui::FontSelection::default());
-    ui.painter().galley(egui::pos2(x, y - galley.size().y / 2.0), galley.clone(), color);
-    let mut cursor_x = x + galley.size().x + 10.0;
+    painter.galley(egui::pos2(text_x, y - galley.size().y / 2.0), galley.clone(), color);
+    let mut cursor_x = text_x + galley.size().x + 10.0;
 
     // 錯誤可重試 → [重試] 按鈕。
     if matches!(app.state, PlayerState::Error { retryable: true, .. }) {
@@ -256,21 +262,21 @@ fn draw_status_line(
     }
 }
 
-/// ⏮/⏭ 純圖示按鈕(hover 底)。
+/// 上一台/下一台純圖示按鈕(向量圖示,UI-002.F5;hover 底)。
 fn transport_button(
     ui: &mut Ui,
     center: egui::Pos2,
-    icon: &str,
+    icon: icons::Icon,
     p: theme::Palette,
     action: impl FnOnce(),
 ) {
     let rect = Rect::from_center_size(center, egui::vec2(36.0, 36.0));
-    let id = ui.auto_id_with(icon);
+    let id = ui.auto_id_with(icon.slug());
     let resp = ui.interact(rect, id, egui::Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(rect, egui::CornerRadius::same(6), p.hover);
     }
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, egui::FontId::proportional(16.0), p.text);
+    icons::paint(ui.painter(), icon, rect.center(), 15.0, p.text);
     if resp.clicked() {
         action();
     }
