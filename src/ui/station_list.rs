@@ -1,4 +1,4 @@
-//! Station list view (UI-001):卡片化清單列(UI-006.F2)、空狀態
+//! Station list view (UI-001):卡片化清單列(UI-006.F7)、空狀態
 //! (UI-006.F4)、雙擊播放、右鍵選單。導航在左側邊欄(UI-001.F7)。
 
 use egui::{RichText, Ui, WidgetText};
@@ -52,17 +52,29 @@ pub fn empty_state(tab: Tab) -> (&'static str, &'static str) {
     }
 }
 
-/// codec/位元率 pill badge 文字(UI-006.F2)。
-pub fn codec_badge(codec: Option<&str>, bitrate: Option<i64>) -> String {
-    match (codec, bitrate) {
-        (Some(c), Some(b)) => format!("{c} · {b}k"),
-        (Some(c), None) => c.to_string(),
-        _ => String::new(),
+/// 類型標籤 pill badge 文字(UI-006.F7):逗號分隔取前 3 個非空標籤、以
+/// 「/」連接;超過 24 字元截斷加省略號;無標籤回傳空字串(不顯示徽章)。
+/// codec/位元率不再顯示(UI-008.F1)。
+pub fn tag_badge(tags: Option<&str>) -> String {
+    const MAX_CHARS: usize = 24;
+    let joined = tags
+        .unwrap_or("")
+        .split(',')
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .take(3)
+        .collect::<Vec<_>>()
+        .join("/");
+    if joined.chars().count() > MAX_CHARS {
+        let truncated: String = joined.chars().take(MAX_CHARS).collect();
+        format!("{truncated}…")
+    } else {
+        joined
     }
 }
 
-/// 卡片化清單列(UI-006.F2):圓角、hover 底色、播放中左緣強調色
-/// 豎條、pill badge;單擊選取、雙擊播放、右鍵選單、★ 收藏。
+/// 卡片化清單列(UI-006.F7):圓角、hover 底色、播放中左緣強調色
+/// 豎條、類型標籤 pill badge;單擊選取、雙擊播放、右鍵選單、★ 收藏。
 fn draw_row(app: &mut MyRadioApp, ui: &mut Ui, s: &crate::library::Station) {
     let is_selected = app.selected == Some(s.id);
     let is_playing = app.now_playing.as_ref().map(|n| n.id) == Some(s.id);
@@ -126,8 +138,8 @@ fn draw_row(app: &mut MyRadioApp, ui: &mut Ui, s: &crate::library::Station) {
     let name_pos = egui::pos2(row_rect.min.x + 56.0, row_rect.center().y - name_galley.size().y / 2.0);
     painter.galley(name_pos, name_galley.clone(), name_color);
 
-    // codec/位元率 pill badge(名稱右側,描邊圓角)。
-    let badge = codec_badge(s.codec.as_deref(), s.bitrate);
+    // 類型標籤 pill badge(名稱右側,描邊圓角;UI-006.F7)。
+    let badge = tag_badge(s.tags.as_deref());
     if !badge.is_empty() {
         let badge_galley = WidgetText::from(RichText::new(&badge).size(11.0).color(p.text_weak))
             .into_galley(ui, None, 160.0, egui::FontSelection::default());
@@ -236,18 +248,25 @@ enum CtxAction {
     Delete,
 }
 
-// spec: UI-006.F2(codec/位元率 pill badge 文字)
+// spec: UI-006.F7(類型標籤徽章:逗號分隔取前 3 個以「/」連接;無標籤為空;過長截斷)
 // spec: UI-006.F4(空狀態主文案與說明)
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn ui_006_f2_codec_badge_text() {
-        assert_eq!(codec_badge(Some("MP3"), Some(128)), "MP3 · 128k");
-        assert_eq!(codec_badge(Some("AAC"), None), "AAC");
-        assert_eq!(codec_badge(None, None), "");
-        assert_eq!(codec_badge(None, Some(128)), "");
+    fn ui_006_f7_tag_badge_text() {
+        // 逗號分隔取前 3 個、以「/」連接。
+        assert_eq!(tag_badge(Some("jazz,smooth jazz,rock,pop")), "jazz/smooth jazz/rock");
+        assert_eq!(tag_badge(Some("jazz")), "jazz");
+        // 空值/空白/空元素 → 空字串(不顯示徽章)。
+        assert_eq!(tag_badge(Some("  ")), "");
+        assert_eq!(tag_badge(None), "");
+        assert_eq!(tag_badge(Some("jazz,,rock")), "jazz/rock");
+        // 過長截斷(上限 24 字元 + 省略號)。
+        let long = tag_badge(Some(&"a".repeat(32)));
+        assert_eq!(long.chars().count(), 25, "截斷後應為 24 字元 + …:{long}");
+        assert!(long.ends_with('…'), "應以省略號結尾:{long}");
     }
 
     #[test]

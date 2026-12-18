@@ -177,21 +177,8 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
                 .show(ui, |ui| {
                     for (i, s) in rows.into_iter().enumerate() {
                         ui.horizontal(|ui| {
-                            let mut meta: Vec<String> = Vec::new();
-                            if let Some(c) = &s.codec {
-                                meta.push(c.clone());
-                            }
-                            if let Some(b) = s.bitrate {
-                                meta.push(format!("{b}k"));
-                            }
-                            if let Some(cc) = s.clickcount {
-                                meta.push(format!("🔊{cc}"));
-                            }
-                            if let Some(t) = &s.tags {
-                                // Truncated tag display (FR-07).
-                                let tags: Vec<&str> = t.split(',').take(3).collect();
-                                meta.push(tags.join("/"));
-                            }
+                            // SR-001.F8:僅標籤(UI-008.F1 — 無 codec/bitrate/點擊數)。
+                            let meta = result_meta(s.tags.as_deref());
                             ui.label(RichText::new(s.name.clone()).strong());
                             if !meta.is_empty() {
                                 ui.label(RichText::new(format!("({})", meta.join(" · "))).small().weak());
@@ -262,10 +249,45 @@ pub fn params_of(app: &MyRadioApp, offset: u32) -> SearchParams {
     }
 }
 
+/// 搜尋結果列中繼資料(SR-001.F8):僅標籤 — 逗號分隔取前 3 個非空、以
+/// 「/」連接;無標籤回傳空(不顯示括號段)。codec/bitrate/點擊數不顯示
+/// (UI-008.F1)。
+pub fn result_meta(tags: Option<&str>) -> Vec<String> {
+    match tags {
+        Some(t) => {
+            let tags: Vec<&str> = t.split(',').map(str::trim).filter(|s| !s.is_empty()).take(3).collect();
+            if tags.is_empty() {
+                vec![]
+            } else {
+                vec![tags.join("/")]
+            }
+        }
+        None => vec![],
+    }
+}
+
 fn non_empty(s: &str) -> Option<String> {
     if s.trim().is_empty() {
         None
     } else {
         Some(s.trim().to_string())
+    }
+}
+
+// spec: SR-001.F8(結果列僅名稱+標籤;無 codec/bitrate/點擊數)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sr_001_f8_result_meta_tags_only() {
+        // 標籤:逗號分隔取前 3 個、以「/」連接。
+        assert_eq!(result_meta(Some("jazz,smooth jazz,rock,pop")), vec!["jazz/smooth jazz/rock"]);
+        assert_eq!(result_meta(Some("jazz")), vec!["jazz"]);
+        // 無標籤/空白 → 空(不顯示括號段)。
+        assert_eq!(result_meta(None), Vec::<String>::new());
+        assert_eq!(result_meta(Some("  ")), Vec::<String>::new());
+        // 空元素跳過。
+        assert_eq!(result_meta(Some("jazz,,rock")), vec!["jazz/rock"]);
     }
 }

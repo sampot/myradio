@@ -125,9 +125,6 @@ pub enum Event {
     /// 目前串流重複播放相同訊框(疑似上游來源的循環宣傳片段)。
     /// 非終止性:播放繼續,UI 可據此尋找並切換替代來源(v0.1.1)。
     StreamSuspectLoop { station_id: i64 },
-    /// 探測結果的 codec 顯示名(AU-009.F4;如 Opus、AAC+)。UI 以此優先於
-    /// 函式庫 metadata 顯示。
-    Codec { station_id: i64, codec: String },
 }
 
 /// Shared playback gain (f32 bits): 0.0 when muted, vol/100 otherwise.

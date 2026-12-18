@@ -212,9 +212,6 @@ pub struct MyRadioApp {
     pub hotkey_msg: Option<String>,
     /// 開機啟動的狀態/錯誤訊息(SY-011.F3;設定頁顯示)。
     pub autostart_msg: Option<String>,
-    /// 探測結果的 codec 顯示名(AU-009.F4;NowPlaying 顯示優先於函式庫
-    /// metadata;停止/換台時清空)。
-    codec_now: Option<String>,
     window_visible: bool,
     /// Set when the user explicitly quits (bypasses close→tray).
     quitting: bool,
@@ -362,7 +359,6 @@ impl MyRadioApp {
             hotkey_capture: None,
             hotkey_msg: None,
             autostart_msg,
-            codec_now: None,
             window_visible: true,
             quitting: false,
         };
@@ -760,7 +756,7 @@ impl MyRadioApp {
             return false;
         }
         if !(url.starts_with("http://") || url.starts_with("https://")) {
-            self.editor.error = Some("URL 必須以 http:// 或 https:// 開頭".into());
+            self.editor.error = Some("網址必須以 http:// 或 https:// 開頭".into());
             return false;
         }
         let is_hls = url.contains(".m3u8");
@@ -1071,7 +1067,6 @@ impl MyRadioApp {
                 Event::NowPlaying(opt) => {
                     self.now_playing = opt;
                     self.metadata = None;
-                    self.codec_now = None; // 換台/停止:探測結果隨 session 失效
                 }
                 Event::PlaybackStarted { station_id, station_name } => {
                     self.close_history();
@@ -1086,11 +1081,6 @@ impl MyRadioApp {
                     }
                 }
                 Event::StreamSuspectLoop { station_id } => self.handle_suspect_loop(station_id),
-                Event::Codec { station_id, codec } => {
-                    if self.now_playing.as_ref().map(|s| s.id) == Some(station_id) {
-                        self.codec_now = Some(codec);
-                    }
-                }
             }
         }
     }
@@ -1112,7 +1102,7 @@ impl MyRadioApp {
         tracing::warn!(station_id, name = %s.name, url = %s.play_url(), "串流疑似循環片段");
         if !self.heal_tried.insert(station_id) {
             self.repo_warning = Some(format!(
-                "「{}」仍疑似循環片段 — 已嘗試切換替代來源但問題持續,請手動確認串流 URL",
+                "「{}」仍疑似循環片段 — 已嘗試切換替代來源但問題持續,請手動確認電台網址",
                 s.name
             ));
             return;
@@ -1166,7 +1156,7 @@ impl MyRadioApp {
                 }
                 Ok(cands) => {
                     let Some(best) = cands.first().cloned() else {
-                        self.repo_warning = Some("找不到替代來源 — 請手動確認串流 URL".to_string());
+                        self.repo_warning = Some("找不到替代來源 — 請手動確認電台網址".to_string());
                         continue;
                     };
                     self.apply_heal(station_id, &best);
@@ -1340,22 +1330,10 @@ impl MyRadioApp {
 
     // --- drawing helpers shared by ui/* ---
 
-    /// 播放列兩行文字(UI-002.F4):(電台名稱, metadata 或 codec/位元率
-    /// 摘要)。停止時名稱欄為「未在播放」。
+    /// 播放列兩行文字(UI-002.F6):(電台名稱, 曲目)。無曲目時僅名稱
+    /// (AU-005.F6;不顯示 codec/位元率 — UI-008.F1)。停止時「未在播放」。
     pub fn player_titles(&self) -> (String, String) {
-        let Some(s) = &self.now_playing else { return ("未在播放".into(), String::new()) };
-        if let Some(track) = &self.metadata {
-            return (s.name.clone(), track.clone());
-        }
-        // No track yet: enrich with codec/bitrate. Probe result (AU-009.F4)
-        // wins over library metadata — it reflects the actual stream.
-        match self.stations.iter().find(|x| x.id == s.id) {
-            Some(lib) => {
-                let codec = self.codec_now.as_deref().or(lib.codec.as_deref());
-                (s.name.clone(), crate::ui::station_list::codec_badge(codec, lib.bitrate))
-            }
-            None => (s.name.clone(), String::new()),
-        }
+        player_titles_of(self.now_playing.as_ref(), self.metadata.as_deref())
     }
 
     /// Marquee 水平偏移(UI-002.F2):更新捲動偏移並請求重繪,回傳相对
@@ -1374,26 +1352,10 @@ impl MyRadioApp {
         avail - self.marquee_offset
     }
 
-    /// "Station — Track" when metadata is known; otherwise the degraded
-    /// display: name + codec/bitrate (FR-06 / T2.7).
+    /// "Station — Track" when metadata is known; otherwise the station name
+    /// only (AU-005.F6 — no codec/bitrate, UI-008.F1).
     fn now_playing_line(&self) -> String {
-        let Some(s) = &self.now_playing else { return "未在播放".into() };
-        if let Some(track) = &self.metadata {
-            return format!("{} — {}", s.name, track);
-        }
-        // No track yet: enrich with codec/bitrate. Probe result (AU-009.F4)
-        // wins over library metadata — it reflects the actual stream.
-        match self.stations.iter().find(|x| x.id == s.id) {
-            Some(lib) => {
-                let codec = self.codec_now.as_deref().or(lib.codec.as_deref());
-                match (codec, lib.bitrate) {
-                    (Some(c), Some(b)) => format!("{} [{c}·{b}k]", s.name),
-                    (Some(c), None) => format!("{} [{c}]", s.name),
-                    _ => s.name.clone(),
-                }
-            }
-            None => s.name.clone(),
-        }
+        now_playing_text_of(self.now_playing.as_ref(), self.metadata.as_deref())
     }
 }
 
@@ -1535,6 +1497,26 @@ fn heal_candidates(list: Vec<SearchStation>, exclude_uuid: &str, current_url: &s
         .collect()
 }
 
+/// 播放列兩行文字(UI-002.F6;AU-005.F6):(電台名稱, 曲目摘要)。無曲目
+/// 時僅名稱 — 不顯示 codec/位元率(UI-008.F1)。停止時「未在播放」。
+fn player_titles_of(now: Option<&StationRef>, track: Option<&str>) -> (String, String) {
+    let Some(s) = now else { return ("未在播放".into(), String::new()) };
+    match track {
+        Some(t) => (s.name.clone(), t.to_string()),
+        None => (s.name.clone(), String::new()),
+    }
+}
+
+/// 系統匣 tooltip/現在播放文字(SY-001.F2;AU-005.F6):有曲目「Station —
+/// Track」,無曲目僅電台名(UI-008.F1)。
+fn now_playing_text_of(now: Option<&StationRef>, track: Option<&str>) -> String {
+    let Some(s) = now else { return "未在播放".into() };
+    match track {
+        Some(t) => format!("{} — {}", s.name, t),
+        None => s.name.clone(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1577,5 +1559,33 @@ mod tests {
         let out = heal_candidates(list, "other", "http://current/");
         let ids: Vec<&str> = out.iter().map(|s| s.stationuuid.as_str()).collect();
         assert_eq!(ids, vec!["a", "b"]);
+    }
+
+    // spec: AU-005.F6(無曲目時僅顯示電台名 — 不顯示 codec/bitrate)
+    // spec: UI-002.F6(播放列不顯示 codec/位元率)
+    #[test]
+    fn au_005_f6_player_titles_no_track_name_only() {
+        let now = StationRef::new(1, "Test FM", "http://x/");
+        // 無曲目:僅名稱、第二行為空(不再降級為 codec/位元率)。
+        assert_eq!(
+            player_titles_of(Some(&now), None),
+            ("Test FM".to_string(), String::new())
+        );
+        // 有曲目:名稱 + 曲目。
+        assert_eq!(
+            player_titles_of(Some(&now), Some("Song A")),
+            ("Test FM".to_string(), "Song A".to_string())
+        );
+        // 停止時:「未在播放」。
+        assert_eq!(player_titles_of(None, None), ("未在播放".to_string(), String::new()));
+    }
+
+    // spec: AU-005.F6(系統匣/現在播放文字:無曲目時僅電台名)
+    #[test]
+    fn au_005_f6_now_playing_text_no_track_name_only() {
+        let now = StationRef::new(1, "Test FM", "http://x/");
+        assert_eq!(now_playing_text_of(Some(&now), None), "Test FM");
+        assert_eq!(now_playing_text_of(Some(&now), Some("Song A")), "Test FM — Song A");
+        assert_eq!(now_playing_text_of(None, None), "未在播放");
     }
 }

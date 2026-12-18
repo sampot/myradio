@@ -241,7 +241,7 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
             ui.add_space(2.0);
             ui.label(format!("MyRadio {}", env!("CARGO_PKG_VERSION")));
             ui.label(
-                RichText::new("極簡跨平台網路電台播放程式 — 純 Rust(egui/eframe + symphonia + cpal)")
+                RichText::new("極簡跨平台網路電台播放程式")
                     .small()
                     .weak(),
             );

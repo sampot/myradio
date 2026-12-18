@@ -36,8 +36,8 @@ fn pipeline_e2e(playlist_url: &str, env_key: &str) -> (u32, usize) {
 
     // --- Ready(探測+首個可解碼區段)---
     let (rate, _ch) = match ctrl_rx.recv_timeout(Duration::from_secs(45)) {
-        Ok(Ctrl::Ready { rate, ch, codec }) => {
-            eprintln!("ready: {rate}Hz/{ch}ch codec={codec:?}");
+        Ok(Ctrl::Ready { rate, ch }) => {
+            eprintln!("ready: {rate}Hz/{ch}ch");
             (rate, ch)
         }
         Ok(other) => panic!("unexpected ctrl: {other:?}"),

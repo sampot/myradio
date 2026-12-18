@@ -1,4 +1,4 @@
-//! Player bar (UI-002.F4):三段式版面 — 左:封面+電台名/狀態五態;
+//! Player bar (UI-002.F6):三段式版面 — 左:封面+電台名/狀態五態;
 //! 中:上一台/大圓形播放鍵/下一台(向量圖示,UI-002.F5);右:音量。
 //! 播放中:LIVE 徽章+等化器動畫(UI-006.F5,僅播放/緩衝中運行,UI-006.N1)。
 
@@ -137,7 +137,8 @@ pub fn draw(app: &mut MyRadioApp, ui: &mut Ui) {
     ui.add_space(8.0);
 }
 
-/// 第一行:電台名稱(粗體)+ metadata/codec(meta 超寬時 marquee,UI-002.F2)。
+/// 第一行:電台名稱(粗體)+ 曲目(超寬時 marquee,UI-002.F2/F6;
+/// 無曲目時僅名稱 — AU-005.F6,不顯示 codec/位元率)。
 fn draw_name_line(
     app: &mut MyRadioApp,
     ui: &mut Ui,

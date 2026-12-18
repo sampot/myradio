@@ -12,7 +12,7 @@ use std::io::{self, Read};
 use std::sync::{Arc, Mutex};
 
 use crossbeam_channel::{Receiver, Sender};
-use symphonia::core::codecs::audio::{AudioCodecId, AudioDecoderOptions};
+use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::codecs::CodecParameters;
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::{FormatOptions, TrackType};
@@ -30,8 +30,8 @@ use crate::audio::stream_err::StreamError;
 #[derive(Debug)]
 pub enum Ctrl {
     /// 格式已探測且首個可解碼封包已確認;串流實際輸出 `rate` Hz / `ch` 聲道
-    /// (SBR 調整後),`codec` 為顯示名(AU-009.F4;空=未知)。
-    Ready { rate: u32, ch: usize, codec: &'static str },
+    /// (SBR 調整後)。探測資訊僅進日誌(UI-008.F1:不顯示技術名詞)。
+    Ready { rate: u32, ch: usize },
     /// Initialization failed with a classified error.
     Failed(StreamError),
     /// The session ended (stream closed, decode error, …).
@@ -198,28 +198,6 @@ impl Converter {
     }
 }
 
-/// Codec 顯示名(AU-009.F4):AAC 以輸出率 2× 探測率偵測 HE-AAC(SBR)。
-/// 未知 id → 空字串(UI 不顯示)。
-pub fn codec_display(codec: AudioCodecId, probe_rate: u32, out_rate: u32) -> &'static str {
-    use symphonia::core::codecs::audio::well_known::{
-        CODEC_ID_AAC, CODEC_ID_FLAC, CODEC_ID_MP3, CODEC_ID_OPUS, CODEC_ID_VORBIS,
-    };
-    if codec == CODEC_ID_AAC {
-        return if out_rate == probe_rate * 2 { "AAC+" } else { "AAC" };
-    }
-    if codec == CODEC_ID_OPUS {
-        "Opus"
-    } else if codec == CODEC_ID_MP3 {
-        "MP3"
-    } else if codec == CODEC_ID_VORBIS {
-        "Vorbis"
-    } else if codec == CODEC_ID_FLAC {
-        "FLAC"
-    } else {
-        ""
-    }
-}
-
 /// Decode-thread entry point. Runs until the stream ends or errors, then
 /// reports via `ctrl_tx`.
 pub fn run(
@@ -332,8 +310,7 @@ pub fn run(
                         if !ready {
                             let spec = buf.spec();
                             let (orate, och) = (spec.rate(), spec.channels().count());
-                            let name = codec_display(acp.codec, rate, orate);
-                            let _ = ctrl_tx.send(Ctrl::Ready { rate: orate, ch: och, codec: name });
+                            let _ = ctrl_tx.send(Ctrl::Ready { rate: orate, ch: och });
                             // --- wait for the engine to pick a device config ---
                             let dev = match devcfg_rx.recv() {
                                 Ok(d) => d,
@@ -511,24 +488,5 @@ mod tests {
         assert_eq!(rate, 48_000, "Opus 串流固定 48kHz");
         assert_eq!(ch, 1, "fixture 為 mono");
         assert!(samples > 0, "Opus 應產出取樣");
-    }
-
-    // spec: AU-009.F4(codec 顯示名:SBR 輸出率 2× 探測率 → AAC+)
-    #[test]
-    fn codec_display_names() {
-        use symphonia::core::codecs::audio::well_known::{
-            CODEC_ID_AAC, CODEC_ID_FLAC, CODEC_ID_MP3, CODEC_ID_OPUS, CODEC_ID_VORBIS,
-        };
-        use symphonia::core::codecs::audio::CODEC_ID_NULL_AUDIO;
-        assert_eq!(codec_display(CODEC_ID_OPUS, 48_000, 48_000), "Opus");
-        assert_eq!(codec_display(CODEC_ID_AAC, 22_050, 44_100), "AAC+");
-        assert_eq!(codec_display(CODEC_ID_AAC, 44_100, 44_100), "AAC");
-        assert_eq!(codec_display(CODEC_ID_AAC, 24_000, 48_000), "AAC+"); // HE-AACv2
-        assert_eq!(codec_display(CODEC_ID_MP3, 44_100, 44_100), "MP3");
-        assert_eq!(codec_display(CODEC_ID_VORBIS, 44_100, 44_100), "Vorbis");
-        assert_eq!(codec_display(CODEC_ID_FLAC, 44_100, 44_100), "FLAC");
-        // 非 AAC 的 2× 不誤標;未知 id → 空字串(UI 不顯示)
-        assert_eq!(codec_display(CODEC_ID_MP3, 22_050, 44_100), "MP3");
-        assert_eq!(codec_display(CODEC_ID_NULL_AUDIO, 44_100, 44_100), "");
     }
 }

@@ -59,16 +59,18 @@ impl StreamError {
     }
 
     /// Short human-readable message for the UI status bar (zh-Hant).
+    /// AU-006.F4: everyday Chinese, no technical terms (UI-008.F1) —
+    /// technical detail lives in `detail()`/logs only.
     pub fn message(&self) -> String {
         match self {
-            StreamError::Dns(_) => "找不到電台主機(DNS 解析失敗)".into(),
+            StreamError::Dns(_) => "無法連線到電台伺服器".into(),
             StreamError::Refused(_) => "電台拒絕連線".into(),
             StreamError::Timeout(_) => "連線逾時".into(),
-            StreamError::Tls(_) => "TLS/憑證錯誤,無法建立安全連線".into(),
-            StreamError::HttpStatus(404) => "電台不存在(HTTP 404)".into(),
-            StreamError::HttpStatus(403) => "電台拒絕存取(HTTP 403)".into(),
-            StreamError::HttpStatus(c) => format!("伺服器錯誤(HTTP {c})"),
-            StreamError::UnsupportedFormat(_) => "此電台格式暫不支援(見文件)".into(),
+            StreamError::Tls(_) => "連線安全問題,無法建立安全連線".into(),
+            StreamError::HttpStatus(404) => "找不到這個電台".into(),
+            StreamError::HttpStatus(403) => "電台拒絕存取".into(),
+            StreamError::HttpStatus(_) => "電台伺服器暫時無法使用".into(),
+            StreamError::UnsupportedFormat(_) => "無法播放這個電台".into(),
             StreamError::Other(_) => "串流連線失敗".into(),
         }
     }
@@ -148,10 +150,38 @@ mod tests {
         assert!(StreamError::from_chain("dns error".into()).retryable());
     }
 
+    // spec: AU-006.F4(訊息為在地化日常中文;定案文字見 au_006_f4_*)
     #[test]
     fn messages_are_localized() {
-        assert_eq!(StreamError::http(404).message(), "電台不存在(HTTP 404)");
-        assert_eq!(StreamError::unsupported("x").message(), "此電台格式暫不支援(見文件)");
+        assert_eq!(StreamError::http(404).message(), "找不到這個電台");
+        assert_eq!(StreamError::unsupported("x").message(), "無法播放這個電台");
         assert!(!StreamError::Dns("x".into()).message().is_empty());
+    }
+
+    // spec: AU-006.F4(錯誤提示為日常中文、無技術名詞;取代 F3 之舊文字)
+    #[test]
+    fn au_006_f4_messages_are_friendly() {
+        assert_eq!(StreamError::Dns("x".into()).message(), "無法連線到電台伺服器");
+        assert_eq!(StreamError::Refused("x".into()).message(), "電台拒絕連線");
+        assert_eq!(StreamError::Timeout("x".into()).message(), "連線逾時");
+        assert_eq!(StreamError::Tls("x".into()).message(), "連線安全問題,無法建立安全連線");
+        assert_eq!(StreamError::http(404).message(), "找不到這個電台");
+        assert_eq!(StreamError::http(403).message(), "電台拒絕存取");
+        assert_eq!(StreamError::http(500).message(), "電台伺服器暫時無法使用");
+        assert_eq!(StreamError::unsupported("x").message(), "無法播放這個電台");
+        assert_eq!(StreamError::Other("x".into()).message(), "串流連線失敗");
+        // 技術名詞不出現在任何用戶可見訊息(UI-008.F1)。
+        for e in [
+            StreamError::Dns("x".into()),
+            StreamError::Tls("x".into()),
+            StreamError::http(404),
+            StreamError::http(503),
+            StreamError::unsupported("x"),
+        ] {
+            let m = e.message();
+            for banned in ["DNS", "TLS", "SSL", "HTTP", "URL"] {
+                assert!(!m.contains(banned), "{banned} 不應出現在用戶訊息:{m}");
+            }
+        }
     }
 }

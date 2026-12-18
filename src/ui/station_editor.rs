@@ -1,5 +1,6 @@
-//! Add/edit station dialog (T1.18): name + URL with validation
-//! (scheme check, duplicates via the repo → FR-01/FR-13).
+//! Add/edit station dialog (UI-003): name + stream URL with validation
+//! (scheme check, duplicates via the repo → UI-003.F2/LI-001.F3).
+//! 標籤與提示用日常語言、無格式注意事項(UI-008.F1/F3)。
 
 use crate::app::MyRadioApp;
 use egui::RichText;
@@ -28,19 +29,15 @@ pub fn draw(app: &mut MyRadioApp, ctx: &egui::Context) {
         });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.label("URL ");
+            ui.label("串流網址");
             ui.add(
                 egui::TextEdit::singleline(&mut app.editor.url)
                     .desired_width(300.0)
-                    .hint_text("https://… (MP3/AAC 串流)"),
+                    .hint_text("https://…(電台串流網址)"),
             );
         });
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new("MVP 支援 ICY MP3/AAC;HLS(.m3u8)與 Opus 尚未支援")
-                .small()
-                .weak(),
-        );
+        // UI-008.F3:不顯示格式支援注意事項(格式屬程式內部事項;
+        // 舊「MVP 支援 ICY MP3/AAC…」文字與 AU-008.F6/AU-009 現況矛盾,移除)。
         if let Some(err) = &app.editor.error {
             ui.add_space(4.0);
             ui.colored_label(crate::ui::theme::semantic::ERROR, RichText::new(format!("⚠ {err}")));
