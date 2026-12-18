@@ -42,7 +42,7 @@ sources: [SPEC.md v0.2 FR-06(legacy), ADR-001]
 - 已實作(v0.1.0;M0 spike 已驗證 16-byte 單位與 h2 降級)。
 - 2026-12-18:F2 退役、F6 落地(ADR-003,使用者要求 UI 不顯示技術名詞)
   — 無曲目時僅顯示電台名(`player_titles_of`/`now_playing_text_of`);
-  手動驗收待使用者確認。
+  手動驗收通過(2026-12-18,隨 UI-002.F6 使用者確認)。
 
 ## Open questions
 

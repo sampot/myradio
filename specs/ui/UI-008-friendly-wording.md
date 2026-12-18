@@ -47,9 +47,10 @@ SR-002.F9 可播性過濾仍依賴 codec 欄位),僅隱藏顯示層。
       「URL」、函式庫名等)— UI-008.F1(2026-12-18:src/ui、tray、app
       用戶字串掃描乾淨;僅餘資料層欄位與日誌)
 - [x] AU-006.F4 錯誤文字單元測試綠(`au_006_f4_*`)— UI-008.F2
-- [ ] 手動驗收:播放列(無 codec/位元率)、清單列(類型標籤徽章)、搜尋
+- [x] 手動驗收:播放列(無 codec/位元率)、清單列(類型標籤徽章)、搜尋
       結果(僅名稱+標籤)、編輯器(無格式注意事項)、設定「關於」(無
       技術棧)、系統匣 tooltip(無 codec/位元率)— UI-008.F1/F3
+      (2026-12-18 使用者確認通過)
 
 ## Status & gaps
 
@@ -57,8 +58,8 @@ SR-002.F9 可播性過濾仍依賴 codec 欄位),僅隱藏顯示層。
   `player_titles_of`/`now_playing_text_of`(UI-002.F6/AU-005.F6)、清單列
   `tag_badge`(UI-006.F7)、搜尋 `result_meta`(SR-001.F8)、錯誤文字
   `stream_err::message`(AU-006.F4)、編輯器/設定文字;codec 顯示管線
-  (`codec_display`/`Event::Codec`/`codec_now`)移除。手動驗收待使用者
-  確認。
+  (`codec_display`/`Event::Codec`/`codec_now`)移除。手動驗收通過
+  (2026-12-18,使用者確認)。
 
 ## Open questions
 
