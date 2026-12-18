@@ -3,7 +3,7 @@ id: UI-007
 title: 電台封面
 domain: ui
 status: accepted
-impl: partial
+impl: done
 sources: [LI-001(favicon 欄位既有), SR-002(鏡像含 favicon), SY-010.N2(3)(網路紀律已允許)]
 ---
 
@@ -43,8 +43,8 @@ SY-010.N2(3)(favicon/Logo 圖片下載、可離線快取),不構成新連線類�
       首字)`ui_007_f3_*` — `ui_007_f3_avatar_style_deterministic`
 - [x] 單元:磁碟快取 LRU 淘汰與上限判定 `ui_007_n1_*` —
       `ui_007_n1_evict_plan_lru`、`ui_007_n1_texture_lru_cap`
-- [ ] 手動驗收:入庫有 favicon 的電台後封面顯示、重啟後走快取;
-      離線時既有快取仍顯示;無 favicon 電台顯示字母頭像
+- [x] 手動驗收(2026-12-18):入庫有 favicon 的電台後封面顯示、重啟後
+      走快取;離線時既有快取仍顯示;無 favicon 電台顯示字母頭像
 
 ## Status & gaps
 
@@ -52,7 +52,7 @@ SY-010.N2(3)(favicon/Logo 圖片下載、可離線快取),不構成新連線類�
   落地(src/ui/covers.rs;清單列+播放列顯示;圓角裁切於解碼像素層
   實作)。測試另有 `ui_007_f2_cache_key_stable`、
   `ui_007_n2_decode_png_ok_garbage_none`。
-- 缺口:手動驗收(實際favicon下載/離線快取)待跑;SVG favicon 不解
+- 缺口:SVG favicon 不解
   碼(image crate 無 svg feature)→ 走 fallback,符合 N2 語意。
 
 ## Open questions

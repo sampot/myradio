@@ -3,7 +3,7 @@ id: UI-006
 title: 視覺設計語言
 domain: ui
 status: accepted
-impl: partial
+impl: done
 sources: [UI-001 Summary(自繪設計語言原意), 使用者美化發想(參考 Spotify)]
 ---
 
@@ -51,9 +51,9 @@ preset 機制,本檔不改其語意。播放器封面本身見 UI-007。
 - [x] 單元:非播放狀態無動畫重繪路徑(`ui_006_n1_*`)—
       `ui_006_n1_animation_only_when_active` + update() 播放中重繪節流
       ≤30fps(request_repaint_after 33ms)
-- [ ] 手動驗收:深/淺色 × 主清單/播放列/搜尋面板/設定頁/對話框外觀
-      一致;hover/選取/播放中三態可辨識;清單列 pill badge 與左豎條
-      呈現;未選強調色時顯示 spotify 綠(F6)
+- [x] 手動驗收(2026-12-18):深/淺色 × 主清單/播放列/搜尋面板/設定頁/
+      對話框外觀一致;hover/選取/播放中三態可辨識;清單列 pill badge
+      與左豎條呈現;未選強調色時顯示 spotify 綠(F6)
 
 ## Status & gaps
 
@@ -61,7 +61,7 @@ preset 機制,本檔不改其語意。播放器封面本身見 UI-007。
   (theme::Palette + apply_tokens + semantic 色)、F2 卡片化(含 pill
   badge)、F3 導航選取態(nav.rs)、F4 空狀態、F5 動效(等化器/LIVE/
   ★hover)、F6 預設強調色 spotify 綠;N1 重繪節流 ≤30fps。
-- 缺口:手動驗收矩陣(深淺×視圖)待跑;hover 底色為 instant 切換
+- 缺口:hover 底色為 instant 切換
   (無淡入過渡 — egui 立即模式需自行_animations_,超出本輪 scope);
   等化器/★ 無 scale 過渡動畫。
 

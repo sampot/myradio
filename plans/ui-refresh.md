@@ -1,6 +1,6 @@
 # Plan: UI-006/UI-007/UI-001.F7/UI-002.F4 視覺美化(Spotify 風格)
 
-> Status: done(手動驗收待跑)| Spec: [UI-006](../specs/ui/UI-006-visual-design-language.md)、[UI-007](../specs/ui/UI-007-station-covers.md)、[UI-001](../specs/ui/UI-001-main-window.md)、[UI-002](../specs/ui/UI-002-player-bar.md) | ADRs: none
+> Status: done | Spec: [UI-006](../specs/ui/UI-006-visual-design-language.md)、[UI-007](../specs/ui/UI-007-station-covers.md)、[UI-001](../specs/ui/UI-001-main-window.md)、[UI-002](../specs/ui/UI-002-player-bar.md) | ADRs: none
 > A plan describes **how**, and adds no requirements; new behavior means
 > changing the spec first.
 

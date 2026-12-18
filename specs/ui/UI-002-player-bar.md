@@ -46,8 +46,8 @@ sources: [SPEC.md v0.2 §6.2/§6.4(legacy), ADR-001]
 
 ## Status & gaps
 
-- F2/F3 已實作。F4(新版面)已實作(2026-12-18,src/ui/player_bar.rs,
-  手動驗收待跑);F1 已退役。
+- F2/F3 已實作。F4(新版面)已實作(2026-12-18,src/ui/player_bar.rs;
+  手動驗收通過);F1 已退役。
 
 ## Open questions
 
