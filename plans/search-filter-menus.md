@@ -1,6 +1,6 @@
 # Plan: SR-001.F1(修訂)/F7 搜尋選單 + SR-002.F9 可播格式過濾
 
-> Status: done(GUI 互動驗收待使用者確認)| Spec: [SR-001](../specs/search/SR-001-search.md)、[SR-002](../specs/search/SR-002-local-mirror.md) | ADRs: none
+> Status: done | Spec: [SR-001](../specs/search/SR-001-search.md)、[SR-002](../specs/search/SR-002-local-mirror.md) | ADRs: none
 > A plan describes **how**, and adds no requirements; new behavior means
 > changing the spec first.
 
@@ -81,7 +81,7 @@ Requirements covered by this plan:
 - [x] T7 手動驗收:資料層已驗(2026-12-18:刪舊鏡像重匯入 → 19,983 入庫/17
       剔除;FLV 與非 HLS UNKNOWN 消失、BBC Radio 4 等 HLS 保留、facet 查詢
       正確、app 啟動冒煙綠);GUI 互動(純滑鼠選單、選取即搜尋、Esc 只關
-      選單)待使用者確認
+      選單)使用者確認通過(2026-12-18)
 - [x] T8 write-back:spec `impl`/Acceptance/Status & gaps、CHANGELOG、FORMAT-MATRIX 註記、commit(`Spec:`/`Plan:` footers)
 
 ## Verify
